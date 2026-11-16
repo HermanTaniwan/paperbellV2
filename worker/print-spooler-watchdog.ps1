@@ -17,6 +17,7 @@ $retainedGraceSeconds = 90
 $drainedByteLimit = 1024
 $retainedSince = @{}
 $lastError = ''
+. (Join-Path $PSScriptRoot 'print-diagnostics.ps1')
 
 function Write-WatchdogLog([string]$Message) {
     Add-Content -LiteralPath $logPath `
@@ -49,6 +50,9 @@ function Restart-PrinterUsb([string]$TargetPrinter) {
 }
 
 do {
+    # Diagnostic failures must not interrupt the existing USB recovery loop.
+    try { Invoke-PrintDiagnostics (Join-Path $root 'storage\logs\print-diagnostics.jsonl') }
+    catch { Write-WatchdogLog "Diagnostic logging failed: $($_.Exception.Message)" }
     try {
         $jobs = @(Get-PrintJob -PrinterName $printerName -ErrorAction Stop)
         $activeIds = @{}
