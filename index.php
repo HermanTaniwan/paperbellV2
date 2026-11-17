@@ -65,6 +65,7 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
 </div>
       </div>
       <nav>
+        <a href="mockup.php" class="nav-primary" style="display:flex;align-items:center;gap:10px;padding:12px;color:inherit;text-decoration:none"><span class="nav-icon" aria-hidden="true">◇</span><span class="nav-text">Mockup Studio</span></a>
         <button v-for="item in primaryNav" :key="item.id" class="nav-primary" :class="{active:view===item.id}" @click="go(item.id)">
           <span class="nav-icon" aria-hidden="true">{{ item.icon }}</span><span class="nav-text">{{ item.label }}</span>
         </button>
