@@ -16,7 +16,7 @@ header('Cache-Control: no-store');
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Mockup Studio · Paperbell</title>
-  <link rel="stylesheet" href="assets/mockup-editor.css?v=1">
+  <link rel="stylesheet" href="assets/mockup-editor.css?v=2">
 </head>
 <body>
 <header class="topbar">
@@ -65,6 +65,7 @@ header('Cache-Control: no-store');
         <label>Lebar di kanvas (%)<input id="object-width" type="range" min="5" max="100" step="0.1"><input id="object-width-number" aria-label="Lebar di kanvas dalam persen" type="number" min="5" max="100" step="0.1"></label>
         <label>Kemiringan <span id="angle-value">0°</span><input id="object-angle" type="range" min="-180" max="180" step="0.5"><input id="object-angle-number" aria-label="Kemiringan dalam derajat" type="number" min="-180" max="180" step="0.5"></label>
         <label class="toggle"><input id="object-shadow" type="checkbox"> Bayangan natural</label>
+        <label id="thickness-label">Ketebalan tepi kertas<input id="object-thickness" type="number" min="0" max="40" step="1"><small>0 tipis · 12 sedang · 24 tebal</small></label>
         <label id="hole-label">Lubang kertas<select id="object-holes"><option value="0">Tanpa lubang</option><option value="6">6 lubang</option><option value="20">20 lubang</option></select></label>
         <div class="button-row"><button id="backward">↓ Ke belakang</button><button id="forward">↑ Ke depan</button></div>
         <div class="button-row"><button id="duplicate">Duplikat</button><button id="remove" class="danger">Hapus</button></div>
@@ -76,6 +77,6 @@ header('Cache-Control: no-store');
 <input id="project-file" type="file" accept=".json,application/json" hidden>
 <dialog id="pdf-dialog"><form method="dialog"><div class="dialog-heading"><div><span class="eyebrow">IMPORT PDF</span><h2 id="pdf-title">Pilih halaman</h2></div><button aria-label="Tutup">×</button></div></form><p>Pilih halaman yang ingin dipakai. Artwork tidak digambar ulang.</p><div id="pdf-pages"></div></dialog>
 <div id="toast" role="status" aria-live="polite" hidden></div>
-<script type="module" src="assets/mockup-editor.mjs?v=1"></script>
+<script type="module" src="assets/mockup-editor.mjs?v=2"></script>
 </body>
 </html>

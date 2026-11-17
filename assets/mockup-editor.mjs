@@ -1,4 +1,4 @@
-import {SIZE,A5_RATIO,angleRad,clamp,dimensions,localPoint,worldPoint,containsPoint,arrange,centerPapers,validateProject} from './mockup-core.mjs?v=1';
+import {SIZE,A5_RATIO,angleRad,clamp,dimensions,localPoint,worldPoint,containsPoint,arrange,centerPapers,validateProject} from './mockup-core.mjs?v=2';
 
 const $ = id => document.getElementById(id);
 const canvas = $('stage'), ctx = canvas.getContext('2d');
@@ -47,9 +47,15 @@ function drawObject(context,object) {
     const path = new Path2D(); path.rect(-width/2,-height/2,width,height);
     const holes = holePositions(object,height), hx=-width/2+width*6/148,r=width*2.5/148;
     holes.forEach(y=>{ path.moveTo(hx+r,y-height/2);path.arc(hx,y-height/2,r,0,Math.PI*2); });
-    context.fillStyle='#eeeee9';
-    context.save();context.translate(0,4);context.fill(path,'evenodd');context.restore();
-    context.shadowColor='transparent';context.fillStyle='#fff';context.fill(path,'evenodd');
+    const depth=object.thickness??4;
+    context.fillStyle='#e2e1db';
+    context.save();context.translate(depth*.12,depth);context.fill(path,'evenodd');context.restore();
+    context.shadowColor='transparent';
+    // Thin alternating edge layers add volume without touching the original artwork.
+    for(let offset=depth;offset>0;offset-=1){
+      context.save();context.translate(offset*.12,offset);context.fillStyle=Math.round(offset)%3===0?'#deded6':'#f2f1eb';context.fill(path,'evenodd');context.restore();
+    }
+    context.fillStyle='#fff';context.fill(path,'evenodd');
     context.save();context.clip(path,'evenodd');
     if (img) {
       // Fit the complete page uniformly. Never stretch imported artwork to a new aspect ratio.
@@ -93,6 +99,7 @@ function syncUI() {
     $('object-width').value=o.width/SIZE*100;$('object-width-number').value=(o.width/SIZE*100).toFixed(1);
     $('object-angle').value=o.angle;$('object-angle-number').value=o.angle.toFixed(1);$('angle-value').textContent=`${o.angle.toFixed(1)}°`;
     $('object-shadow').checked=o.shadow;$('object-holes').value=o.holes;$('hole-label').hidden=o.kind!=='paper';$('paper-size').hidden=o.kind!=='paper';
+    $('thickness-label').hidden=o.kind!=='paper';$('object-thickness').value=o.thickness??4;
     $('backward').disabled=state.objects.indexOf(o)===0;$('forward').disabled=state.objects.indexOf(o)===state.objects.length-1;
   }
   $('undo').disabled=!history.length;$('redo').disabled=!future.length;
@@ -113,7 +120,7 @@ function record(before) {
 function mutate(fn){const before=snapshot();fn();record(before);}
 function newObject(kind,src,name,ratio=A5_RATIO){
   if(state.objects.length>=60)throw new Error('Maksimum 60 objek per proyek.');
-  return {id:uid(),kind,src,name:name.slice(0,100),ratio:kind==='paper'?A5_RATIO:ratio,x:SIZE/2,y:SIZE/2,width:kind==='paper'?690:320,angle:0,holes:0,shadow:true};
+  return {id:uid(),kind,src,name:name.slice(0,100),ratio:kind==='paper'?A5_RATIO:ratio,x:SIZE/2,y:SIZE/2,width:kind==='paper'?690:320,angle:0,holes:0,shadow:true,thickness:kind==='paper'?4:0};
 }
 async function addObject(kind,src,name){
   const img=src?await getImage(src):null;if(img)readyImages.set(src,img);
@@ -148,6 +155,7 @@ bind('object-name',(o,v)=>{o.name=v.trim().slice(0,100)||'Kertas';});
 bind('object-x',(o,v)=>{o.x=clamp(Number(v)||0,-100,200)*SIZE/100;});bind('object-y',(o,v)=>{o.y=clamp(Number(v)||0,-100,200)*SIZE/100;});
 bind('object-width-number',(o,v)=>{o.width=clamp(Number(v)||5,5,100)*SIZE/100;});bind('object-angle-number',(o,v)=>{o.angle=clamp(Number(v)||0,-180,180);});
 bind('object-holes',(o,v)=>{o.holes=Number(v);});$('object-shadow').onchange=()=>{const o=selectedObject();if(o)mutate(()=>{o.shadow=$('object-shadow').checked;});};
+bind('object-thickness',(o,v)=>{o.thickness=clamp(Number(v)||0,0,40);});
 for(const [id,key,convert]of [['object-width','width',v=>Number(v)*SIZE/100],['object-angle','angle',Number]]){
   let before;$(id).addEventListener('input',()=>{const o=selectedObject();if(!o)return;before??=snapshot();o[key]=convert($(id).value);$(key==='width'?'object-width-number':'object-angle-number').value=key==='width'?(o.width/SIZE*100).toFixed(1):o.angle.toFixed(1);$('angle-value').textContent=`${o.angle.toFixed(1)}°`;scheduleDraw();});
   $(id).addEventListener('change',()=>{if(before){record(before);before=null;}});

@@ -18,6 +18,9 @@ const original=[paper('a'),{...paper('b'),x:1100,y:1200}];const delta={x:origina
 assert.equal(original[1].x-original[0].x,delta.x);assert.equal(original[1].y-original[0].y,delta.y,'Centering preserves arrangement');
 const project=()=>({format:'paperbell-mockup',version:1,background:{src:'',color:'#f6eee5'},objects:[paper()]});
 assert.equal(validateProject(project()).objects[0].ratio,A5_RATIO);
+assert.equal(validateProject(project()).objects[0].thickness,4,'Old projects retain their original thin edge');
+const thick=project();thick.objects[0].thickness=14;assert.equal(validateProject(thick).objects[0].thickness,14);
+thick.objects[0].thickness=Infinity;assert.throws(()=>validateProject(thick),/Ketebalan/);
 for(const src of ['https://outside.example/a.png','javascript:alert(1)','assets/../../config.php','data:image/svg+xml;base64,PHN2Zz4=']){
   const value=project();value.objects[0].src=src;assert.throws(()=>validateProject(value),/Objek/,'Projects cannot load arbitrary network or executable content');
 }

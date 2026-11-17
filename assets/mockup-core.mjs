@@ -53,6 +53,8 @@ export function validateProject(data) {
   for (const o of data.objects) {
     if (!o || !['paper','prop'].includes(o.kind) || typeof o.id !== 'string' || ids.has(o.id) || typeof o.name !== 'string' || o.name.length > 100 || !source(o.src)) throw new Error('Objek proyek tidak valid.');
     ids.add(o.id);
+    o.thickness ??= o.kind === 'paper' ? 4 : 0;
+    if (!Number.isFinite(o.thickness) || o.thickness < 0 || o.thickness > 40) throw new Error('Ketebalan kertas tidak valid.');
     if (![o.x,o.y,o.width,o.angle,o.ratio].every(Number.isFinite) || o.width < 20 || o.width > 4000 || Math.abs(o.x) > 10000 || Math.abs(o.y) > 10000 || Math.abs(o.angle) > 360 || o.ratio <= 0 || o.ratio > 100 || ![0,6,20].includes(o.holes) || typeof o.shadow !== 'boolean') throw new Error('Ukuran atau posisi objek tidak valid.');
     // Paper aspect ratios are always derived from A5, never trusted from a project file.
     if (o.kind === 'paper') o.ratio = A5_RATIO;
