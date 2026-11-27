@@ -122,14 +122,18 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
       </section>
       <div v-if="shippingNotificationsOpen" class="shipping-notification-overlay" @click.self="closeShippingNotifications" @keydown.esc.stop="closeShippingNotifications">
         <section id="shipping-notifications" class="shipping-notification-panel" role="dialog" aria-modal="true" aria-label="Notifikasi Paperbell" @keydown.tab="trapShippingNotificationFocus">
-          <div class="shipping-notification-head"><div><h3>Notifikasi</h3><small>Risiko pembatalan, ongkir &amp; sampel gratis</small></div><button ref="shippingNotificationsClose" type="button" class="ghost" @click="closeShippingNotifications" aria-label="Tutup notifikasi">&times;</button></div>
+          <div class="shipping-notification-head"><div><h3>Notifikasi</h3><small>Retur, risiko pembatalan, ongkir &amp; sampel gratis</small></div><button ref="shippingNotificationsClose" type="button" class="ghost" @click="closeShippingNotifications" aria-label="Tutup notifikasi">&times;</button></div>
           <p v-if="shippingNotificationsLoading && !shippingNotifications" role="status">Memuat notifikasi...</p>
           <p v-if="shippingNotificationsError" class="alert error" role="alert">{{shippingNotificationsError}} <button class="ghost" @click="loadShippingNotifications(true)">Coba lagi</button></p>
           <div v-if="shippingNotifications" class="shipping-notification-items">
+            <template v-for="(source,provider) in (shippingNotifications.returnSources||{})" :key="'return-source:'+provider"><p v-if="!source.ok" class="shipping-notification-empty">{{source.error}}</p></template>
             <p v-if="!shippingNotifications.items.length" class="shipping-notification-empty">Belum ada notifikasi.</p>
             <article v-for="item in shippingNotifications.items" :key="item.id" class="shipping-notification-item">
               <template v-if="item.type==='stall'">
                 <small class="stall-notification-label">RISIKO PEMBATALAN</small><b>{{item.order_sn}}</b><span>Status {{item.status}} belum berubah selama {{number(item.businessHours)}} jam, di luar akhir pekan dan Hari Libur Toko.</span><small>Sejak {{item.statusSince}} WIB &middot; diperiksa {{item.checkedAt}} WIB</small><button type="button" class="ghost" @click="openStalledOrder(item.order_sn)">Lihat pesanan</button>
+              </template><template v-else-if="item.type==='return'">
+                <small class="stall-notification-label">RETUR / PENGEMBALIAN DANA &middot; {{item.provider==='tiktok'?'TikTok Shop':'Shopee'}}</small><b>{{item.order_sn}}</b><span>Retur {{item.return_sn}} &middot; Status {{item.status}}</span><small v-if="item.recordedAt">Diajukan {{item.recordedAt}} WIB</small>
+                <a :href="item.url" target="_blank" rel="noopener noreferrer">Lihat di Seller Centre &rarr;</a>
               </template><template v-else-if="item.type==='sample'">
                 <small class="sample-notification-label">SAMPEL GRATIS</small><b>{{item.title}}</b><span>{{item.content}}</span><small>Tercatat {{item.recordedAt}}</small>
                 <a :href="item.url" target="_blank" rel="noopener noreferrer">Lihat di Seller Centre &rarr;</a>

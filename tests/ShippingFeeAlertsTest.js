@@ -96,6 +96,11 @@ async function test() {
   context.api=async(action,options)=>{assert.equal(action,'read_notifications');assert.equal(options.body.items[0].episode_key,'abc');return {summary:{unread:0,shipping:{unread:0}}};};
   await context.acknowledgeAppNotifications([risk]);
   assert.equal(context.appNotificationSummary.unread,0,'Risk notifications share the persistent bell read flow');
+  const returned={id:'return:abc',type:'return',notification_id:'abc',unread:true};
+  context.applyNotificationFeed({items:[returned],summary:{unread:1,shipping:{unread:0}}});
+  context.api=async(action,options)=>{assert.equal(action,'read_notifications');assert.equal(options.body.items[0].type,'return');assert.equal(options.body.items[0].notification_id,'abc');return {summary:{unread:0,shipping:{unread:0}}};};
+  await context.acknowledgeAppNotifications([returned]);
+  assert.equal(context.appNotificationSummary.unread,0,'Return notifications persist through the bell read flow');
   console.log('Shipping fee alert UI tests passed');
 }
 test().catch(error => {console.error(error); process.exitCode = 1;});
