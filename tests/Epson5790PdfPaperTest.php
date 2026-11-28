@@ -8,6 +8,10 @@ $job = ['id'=>0,'job_type'=>'product','printer'=>'WF-C5790 Series(Network)','fil
 $config['printing']['epson5790_printer'] = 'WF-C5790 Series(Network)';
 $aliasJob = array_replace($job, ['printer'=>'EPSONA90DDD (WF-C5790 Series)']);
 if (printPrinterForJob($aliasJob,'paper=A5,duplexlong') !== 'WF-C5790 Series(Network)') throw new RuntimeException('WSD queue must route to the configured validated Epson queue.');
+$customJob = array_replace($job, ['printer'=>'EPSON WF-C5790 Custom Color']);
+foreach (['product','manual','random'] as $type) {
+    if (printPrinterForJob(array_replace($customJob,['job_type'=>$type]),'paper=A5,duplexlong') !== $customJob['printer']) throw new RuntimeException('Explicit Custom Color queue must preserve its driver settings.');
+}
 if (printPrinterForJob(array_replace($aliasJob,['job_type'=>'label']),'paper=A5') !== $aliasJob['printer']) throw new RuntimeException('Label routing changed.');
 if (printPrinterForJob(array_replace($job,['printer'=>'EPSON WF-C5390 Series']),'paper=A5') !== 'EPSON WF-C5390 Series') throw new RuntimeException('Other Epson routing changed.');
 $config['printing']['epson5790_printer'] = '';

@@ -198,7 +198,8 @@ function printPrinterForJob(array $job, string $printSettings): string
     global $config;
     $requested = trim((string)($job['printer'] ?? ''));
     $epson5790 = trim((string)($config['printing']['epson5790_printer'] ?? ''));
-    if (isWindowsPrintHost() && isEpson5790ProductJob($job) && $epson5790 !== '') {
+    if (isWindowsPrintHost() && isEpson5790ProductJob($job) && $epson5790 !== ''
+        && strcasecmp($requested, 'EPSON WF-C5790 Custom Color') !== 0) {
         return $epson5790;
     }
     $brotherB5 = trim((string)($config['printing']['brother_b5_printer'] ?? ''));
