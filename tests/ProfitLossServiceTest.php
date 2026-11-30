@@ -21,6 +21,12 @@ $profitService=(new ReflectionClass(ProfitLossService::class))->newInstanceWitho
 $resolveCost=new ReflectionMethod(ProfitLossService::class,'resolveCostFromLookup');
 profitExpectSame(['sku'=>'category:strap','cost'=>8000.0],$resolveCost->invoke($profitService,$strapLine,['mapped'=>[],'costs'=>['category:strap'=>8000.0,'category:cover_a5'=>6400.0]]),'Strap orders without print mappings must resolve their own per-qty HPP.');
 profitExpectSame(null,$resolveCost->invoke($profitService,$strapLine,['mapped'=>[],'costs'=>[]]),'Unconfigured strap costs must remain missing rather than silently becoming zero.');
+foreach(['A5 (Universal)'=>['category:ziplock_a5',2250.0],'B5 (Universal)'=>['category:ziplock_b5',3610.0]] as $variation=>[$key,$cost]){
+    $line=['item_key'=>'ZIP-TEST','model_sku'=>'','item_sku'=>'','item_name'=>'ZIPLOCK BINDER - Kantong Transparan B5 A5','model_name'=>$variation];
+    profitExpectSame(['sku'=>$key,'cost'=>$cost],$resolveCost->invoke($profitService,$line,['mapped'=>[],'costs'=>['category:ziplock_a5'=>2250.0,'category:ziplock_b5'=>3610.0,'category:ring_binder'=>3000.0]]),'Ziplock HPP must use the selected size rather than the binder category or both sizes in its title.');
+}
+profitExpectSame('category:cover_a5',ProfitLossService::categoryFor(['product_name'=>'COVER SAMPUL (2 Buah) Binder A5 B5','variation_name'=>'Transparan,A5 20 Lubang'])['key'],'Cover size must come from the selected variant.');
+profitExpectSame(null,ProfitLossService::categoryFor(['product_name'=>'ZIPLOCK BINDER A5 B5']),'A listing with both sizes and no selected variant must not guess a cost category.');
 $stickerOne=ProfitLossService::categoryFor(['sku_id'=>'STICKER-CAT','product_name'=>'Sticker Kucing Duduk'])['key'];
 $stickerTwo=ProfitLossService::categoryFor(['sku_id'=>'OTHER-MARKETPLACE-ID','product_name'=>'Sticker Kucing Duduk'])['key'];
 profitExpectSame($stickerOne,$stickerTwo,'The same sticker design from different marketplaces must share one HPP entry.');
