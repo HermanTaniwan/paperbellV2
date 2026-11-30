@@ -16,6 +16,11 @@ profitExpectSame('category:loose_leaf_b5',ProfitLossService::categoryFor(['sku_i
 profitExpectSame('category:journal_a5',ProfitLossService::categoryFor(['sku_id'=>'P-A5','group_name'=>'P','paper'=>'A5'])['key'],'Planner group must resolve to the journal category.');
 profitExpectSame('category:loose_leaf_a5',ProfitLossService::categoryFor(['sku_id'=>'L-A5','group_name'=>'L','paper'=>'A5'])['key'],'Loose group must resolve to the loose leaf category.');
 profitExpectSame('category:cover_b5',ProfitLossService::categoryFor(['sku_id'=>'C-B5','product_name'=>'Sampul Binder','paper'=>'B5'])['key'],'Covers must separate A5 and B5 category HPP.');
+$strapLine=['item_key'=>'A5-HK-WH','model_sku'=>'A5-HK-WH','item_sku'=>'','item_name'=>'Bookcharm Strap Elastis A5 - Pembatas Buku Charm Kucing','model_name'=>'Honey Kitty White'];
+$profitService=(new ReflectionClass(ProfitLossService::class))->newInstanceWithoutConstructor();
+$resolveCost=new ReflectionMethod(ProfitLossService::class,'resolveCostFromLookup');
+profitExpectSame(['sku'=>'category:strap','cost'=>8000.0],$resolveCost->invoke($profitService,$strapLine,['mapped'=>[],'costs'=>['category:strap'=>8000.0,'category:cover_a5'=>6400.0]]),'Strap orders without print mappings must resolve their own per-qty HPP.');
+profitExpectSame(null,$resolveCost->invoke($profitService,$strapLine,['mapped'=>[],'costs'=>[]]),'Unconfigured strap costs must remain missing rather than silently becoming zero.');
 $stickerOne=ProfitLossService::categoryFor(['sku_id'=>'STICKER-CAT','product_name'=>'Sticker Kucing Duduk'])['key'];
 $stickerTwo=ProfitLossService::categoryFor(['sku_id'=>'OTHER-MARKETPLACE-ID','product_name'=>'Sticker Kucing Duduk'])['key'];
 profitExpectSame($stickerOne,$stickerTwo,'The same sticker design from different marketplaces must share one HPP entry.');

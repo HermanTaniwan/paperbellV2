@@ -15,6 +15,7 @@ final class ProfitLossService
         'journal_a5' => 'Jurnal Jurnalan A5', 'journal_b5' => 'Jurnal Jurnalan B5',
         'loose_leaf_a5' => 'Loose Leaf A5', 'loose_leaf_b5' => 'Loose Leaf B5',
         'ring_binder' => 'Ring Binder', 'cover_a5' => 'Sampul A5', 'cover_b5' => 'Sampul B5',
+        'strap' => 'Strap / Bookcharm',
     ];
 
     public function __construct(private PDO $db) { $this->ensureSchema(); }
@@ -100,11 +101,12 @@ final class ProfitLossService
         foreach($this->db->query("SELECT id,sku_id,product_name,variation_name,group_name,paper,duplex FROM data_mappings WHERE sku_id<>''")->fetchAll() as $mapping){$category=self::categoryFor($mapping);if($category===null||!array_key_exists($category['key'],$costs))continue;$cost=['sku'=>$category['key'],'cost'=>$costs[$category['key']]];$byId[(int)$mapping['id']]=$cost;$keys=$this->keys(['item_key'=>$mapping['sku_id']]);if($keys)$lookup[$keys[0]]=$cost;}
         if($byId)foreach($this->db->query('SELECT mapping_id,alias_key FROM mapping_aliases')->fetchAll() as $row)if(isset($byId[(int)$row['mapping_id']]))$lookup[(string)$row['alias_key']]=$byId[(int)$row['mapping_id']];return ['mapped'=>$lookup,'costs'=>$costs];
     }
-    private function resolveCostFromLookup(array $line,array $lookup): ?array { foreach($this->keys($line) as $key)if(isset($lookup['mapped'][$key]))return $lookup['mapped'][$key];$category=self::categoryFor($this->lineAsMapping($line));if(($category['type']??'')==='sticker'&&isset($lookup['costs'][$category['key']]))return ['sku'=>$category['key'],'cost'=>$lookup['costs'][$category['key']]];return null; }
+    private function resolveCostFromLookup(array $line,array $lookup): ?array { foreach($this->keys($line) as $key)if(isset($lookup['mapped'][$key]))return $lookup['mapped'][$key];$category=self::categoryFor($this->lineAsMapping($line));if((($category['type']??'')==='sticker'||($category['key']??'')==='category:strap')&&isset($lookup['costs'][$category['key']]))return ['sku'=>$category['key'],'cost'=>$lookup['costs'][$category['key']]];return null; }
     public static function categoryFor(array $mapping): ?array
     {
         $sku=trim((string)($mapping['sku_id']??''));$group=mb_strtolower(trim((string)($mapping['group_name']??'')));$text=mb_strtolower(implode(' ',[$group,(string)($mapping['product_name']??''),(string)($mapping['variation_name']??'')]));$paper=strtoupper(trim((string)($mapping['paper']??'')));if($paper!=='A5'&&$paper!=='B5')$paper=str_contains($text,'b5')?'B5':(str_contains($text,'a5')?'A5':'');
         if(str_contains($text,'sticker')||str_contains($text,'stiker')){$identity=mb_strtolower(trim((string)($mapping['product_name']??'')));return $identity===''?null:['type'=>'sticker','key'=>'sticker:name:'.hash('sha256',$identity)];}
+        if(preg_match('/\bstrap\b|\bbook\s*charm\b/u',$text))return ['type'=>'category','key'=>'category:strap'];
         if(preg_match('/sampul|cover/u',$text))return $paper===''?null:['type'=>'category','key'=>'category:cover_'.strtolower($paper)];
         if(str_contains($text,'loose leaf')||str_contains($text,'looseleaf')||preg_match('/^l\b/u',$group))return $paper===''?null:['type'=>'category','key'=>'category:loose_leaf_'.strtolower($paper)];
         if(str_contains($text,'jurnal')||str_contains($text,'journal')||preg_match('/^[pj]\b/u',$group))return $paper===''?null:['type'=>'category','key'=>'category:journal_'.strtolower($paper)];
