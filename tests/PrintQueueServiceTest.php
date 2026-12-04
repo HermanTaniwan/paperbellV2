@@ -83,4 +83,17 @@ $spooler[0]['document']='Unknown title';
 assert($completedMethod->invoke($service,$windowsJobs,$spooler,true)===[203]);
 assert($completedMethod->invoke($service,$windowsJobs,[],false)===[202]);
 
+$windowsStatus=new ReflectionMethod(PrintQueueService::class,'windowsPrinterStatus');
+// Epson can report PrinterStatus=Other while the Windows error bit is set.
+$error=$windowsStatus->invoke($service,['status_code'=>1,'extended_status'=>9,'error_state'=>1,'printer_state'=>2]);
+assert($error[4]==='printer_error' && $error[5]==='Printer error');
+assert($windowsStatus->invoke($service,['status_code'=>3,'printer_state'=>2])[4]==='printer_error');
+assert($windowsStatus->invoke($service,['status_code'=>1,'extended_status'=>9])[4]==='printer_error');
+assert($windowsStatus->invoke($service,['status_code'=>3,'printer_state'=>0])[4]==='');
+assert($windowsStatus->invoke($service,['status_code'=>4,'printer_state'=>1024])[5]==='Sedang mencetak');
+// A specific fault must take precedence over the generic error flag.
+assert($windowsStatus->invoke($service,['printer_state'=>2|8])[4]==='paper_jam');
+assert($windowsStatus->invoke($service,['printer_state'=>2|16])[4]==='out_of_paper');
+assert($windowsStatus->invoke($service,['printer_state'=>2,'error_state'=>7])[5]==='Pintu printer terbuka');
+
 echo "Print queue service tests passed\n";
