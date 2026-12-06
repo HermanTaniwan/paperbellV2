@@ -1737,7 +1737,7 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
 </script>
 <script src="assets/product-traffic.js?v=3"></script>
 <script src="assets/instagram-reels.js?v=1"></script>
-<script src="assets/app.js?v=180">
+<script src="assets/app.js?v=181">
 </script>
 </body>
 </html>
