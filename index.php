@@ -1440,10 +1440,10 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
         <button v-if="!queuePanelOpen" class="printer-queue-fab" :class="{'has-incident':unacknowledgedPrinterIncidents().length,'usage-check':queueData.printerUsage?.needs_check}" type="button" aria-expanded="false" aria-controls="printer-queue-drawer" @click="openQueuePanel">
           <span class="printer-queue-fab-icon" aria-hidden="true">&#128424;</span>
           <span class="printer-queue-fab-copy">
-            <b>{{unacknowledgedPrinterIncidents().length?unacknowledgedPrinterIncidents().length+' masalah':(queueWidgetAppJobs.length+unmatchedSpoolerJobs().length)+' job berjalan'}}</b>
+            <b>{{unacknowledgedPrinterIncidents().length?unacknowledgedPrinterIncidents().length+' masalah':queueWidgetCount+' job berjalan'}}</b>
             <small>{{unacknowledgedPrinterIncidents().length?'Segera periksa printer':(queueData.printerUsage?.needs_check?'WF-C5390: cek tinta':queueWidgetPrinterSummary)}}</small>
           </span>
-          <span class="printer-queue-fab-count">{{unacknowledgedPrinterIncidents().length||(queueWidgetAppJobs.length+unmatchedSpoolerJobs().length)}}</span>
+          <span class="printer-queue-fab-count">{{unacknowledgedPrinterIncidents().length||queueWidgetCount}}</span>
         </button>
 
         <button v-if="queuePanelOpen" class="printer-queue-scrim" type="button" aria-label="Tutup panel Printer Job" @click="closeQueuePanel"></button>
@@ -1467,8 +1467,8 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
             <span v-if="queueData.printerUsage.unresolved_jobs">Ada job yang perlu koreksi manual.</span>
           </div>
           <div class="printer-queue-totals">
-            <div><strong>{{queueWidgetAppJobs.length}}</strong><span>Job aplikasi</span></div>
-            <div><strong>{{unmatchedSpoolerJobs().length}}</strong><span>CUPS lainnya</span></div>
+            <div><strong>{{queueWidgetAppJobs.length}}</strong><span>Job Paperbell</span></div>
+            <div v-if="unmatchedSpoolerJobs().length"><strong>{{unmatchedSpoolerJobs().length}}</strong><span><?= PHP_OS_FAMILY === 'Windows' ? 'Windows lainnya' : 'CUPS lainnya' ?></span></div>
           </div>
 
           <div v-if="(queueData.incidents||[]).length" class="printer-queue-section printer-incident-section">
@@ -1512,7 +1512,7 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
           </div>
 
           <div class="printer-queue-section">
-            <h3>Job berjalan</h3>
+            <h3>Job Paperbell</h3>
             <div class="printer-queue-jobs">
               <article v-for="job in queueWidgetAppJobs" :key="job.id" class="printer-queue-job">
                 <div class="printer-queue-job-copy">
@@ -1540,7 +1540,8 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
           </div>
 
           <div v-if="unmatchedSpoolerJobs().length" class="printer-queue-section">
-            <h3>Antrean CUPS lainnya</h3>
+            <h3>Antrean <?= PHP_OS_FAMILY === 'Windows' ? 'Windows' : 'CUPS' ?> lainnya</h3>
+            <p class="printer-queue-empty">Job lain yang terdeteksi pada printer host.</p>
             <div class="printer-queue-jobs">
               <article v-for="job in unmatchedSpoolerJobs()" :key="job.printer+'-'+job.job_id" class="printer-queue-job">
                 <div>
@@ -1736,7 +1737,7 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
 </script>
 <script src="assets/product-traffic.js?v=3"></script>
 <script src="assets/instagram-reels.js?v=1"></script>
-<script src="assets/app.js?v=181">
+<script src="assets/app.js?v=182">
 </script>
 </body>
 </html>
