@@ -113,21 +113,21 @@
 .printer-queue-totals>div{padding:17px;background:#fff;border:1px solid var(--line);border-radius:13px}
 .printer-queue-totals strong,.printer-queue-totals span{display:block}.printer-queue-totals strong{font-size:25px}.printer-queue-totals span{margin-top:4px;color:var(--muted);font-size:9px}
 .printer-queue-section{margin-top:22px}.printer-queue-section>h3{margin:0 0 9px;font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted)}
-.printer-queue-printers,.printer-queue-jobs{display:grid;gap:8px}
+.printer-queue-printers,.printer-queue-jobs{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
 .printer-queue-printers article,.printer-queue-jobs article{display:flex;align-items:center;gap:10px;padding:12px;background:#fff;border:1px solid var(--line);border-radius:12px}
 .printer-queue-printers article>div,.printer-queue-jobs article>div{min-width:0;flex:1}.printer-queue-printers b,.printer-queue-printers small,.printer-queue-jobs b,.printer-queue-jobs small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .printer-queue-printers b,.printer-queue-jobs b{font-size:10px}.printer-queue-printers small,.printer-queue-jobs small{margin-top:4px;color:var(--muted);font-size:9px}
 .printer-queue-printer-actions{display:grid;flex:0 0 auto!important;justify-items:end;gap:6px}.printer-queue-printer-actions button{padding:7px 10px;font-size:9px;white-space:nowrap}
-.printer-queue-jobs .printer-queue-job{align-items:flex-start;flex-wrap:wrap}
+.printer-queue-jobs .printer-queue-job{min-width:0;max-width:100%;align-items:flex-start;flex-wrap:wrap}
 .printer-queue-jobs .printer-queue-job-name{overflow:visible;text-overflow:clip;white-space:normal;overflow-wrap:anywhere;word-break:break-word;line-height:1.45;color:var(--ink)}
 .printer-queue-job-copy{align-self:center}
 .printer-queue-job-status{display:grid;flex:0 0 auto!important;max-width:145px;justify-items:end;gap:5px;text-align:right}
 .printer-queue-job-status small{max-width:145px;margin-top:0!important;font-size:8px!important}
 .printer-queue-job-status .printer-queue-progress{color:#245f91;font-weight:800}
-.printer-queue-job>.badge{flex:0 0 auto}
+.printer-queue-job>.badge{flex:0 0 auto;max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .printer-queue-move{display:grid!important;grid-template-columns:minmax(0,1fr) auto;flex:0 0 100%!important;gap:6px;padding-top:4px}.printer-queue-move select{min-width:0;padding:7px 9px;font-size:9px}.printer-queue-move button{padding:7px 12px;font-size:9px}
 .printer-queue-job-actions{display:flex;flex:0 0 100%!important;gap:6px;padding-top:2px}
-.printer-queue-job-actions button{flex:1;padding:7px 8px;font-size:9px}
+.printer-queue-job-actions button{flex:1;min-width:0;padding:7px 8px;font-size:9px;white-space:normal;overflow-wrap:anywhere}
 .printer-queue-empty{margin:0;padding:20px 12px;border:1px dashed var(--line);border-radius:12px;background:#fff;color:var(--muted);font-size:10px;text-align:center}
 .printer-incident-banner{display:flex;align-items:center;gap:12px;margin:14px 24px 0;padding:13px 15px;border:1px solid #e9a4a4;border-radius:14px;background:#fff1f0;color:#7c2020;box-shadow:0 8px 26px rgba(126,32,32,.1)}
 .printer-incident-banner>div{min-width:0;flex:1}.printer-incident-banner b,.printer-incident-banner span{display:block}.printer-incident-banner b{font-size:12px}.printer-incident-banner span{margin-top:3px;font-size:10px;overflow-wrap:anywhere}.printer-incident-banner button{flex:0 0 auto;padding:8px 11px;font-size:9px}.printer-incident-banner-icon,.printer-incident-card .status-icon{display:grid;place-items:center;flex:0 0 auto;width:28px;height:28px;border-radius:50%;background:#b63535;color:#fff;font-weight:900}

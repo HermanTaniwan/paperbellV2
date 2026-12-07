@@ -15,7 +15,7 @@ header('Pragma: no-cache');
   <link rel="stylesheet" href="assets/instagram-reels.css?v=1">
   <link rel="stylesheet" href="assets/print.css?v=8">
   <link rel="stylesheet" href="assets/order-enhancements.css?v=34">
-  <link rel="stylesheet" href="assets/features.css?v=28">
+  <link rel="stylesheet" href="assets/features.css?v=29">
   <link rel="stylesheet" href="assets/tablet.css?v=7">
   <link rel="stylesheet" href="assets/status.css?v=4">
   <link rel="stylesheet" href="assets/theme-pastel.css?v=13">
