@@ -11,7 +11,7 @@ header('Pragma: no-cache');
   <title>
 <?= htmlspecialchars($config['app']['name']) ?>
 </title>
-  <link rel="stylesheet" href="assets/app.css?v=36">
+  <link rel="stylesheet" href="assets/app.css?v=37">
   <link rel="stylesheet" href="assets/instagram-reels.css?v=1">
   <link rel="stylesheet" href="assets/print.css?v=8">
   <link rel="stylesheet" href="assets/order-enhancements.css?v=34">
@@ -1460,12 +1460,11 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
 
           <p v-if="queueWidgetError" class="printer-incident-message" role="alert">{{queueWidgetError}} Status antrean belum diperbarui.</p>
           <div v-if="queueData.printerUsage" class="usage-queue-summary" :class="{'usage-check':queueData.printerUsage.needs_check}">
-            <b>WF-C5390 · {{queueData.printerUsage.points.toLocaleString('id-ID')}} poin</b>
+            <div class="usage-queue-head"><b>WF-C5390</b><button type="button" class="link" @click="closeQueuePanel();go('printers')">Detail</button></div>
             <div v-if="queueData.printerUsage.point_limit>0" class="usage-progress"><progress :value="queueData.printerUsage.points" :max="queueData.printerUsage.point_limit" :aria-label="'Pemakaian WF-C5390 '+queueData.printerUsage.percent+' persen'"></progress><span><strong>{{queueData.printerUsage.percent.toLocaleString('id-ID')}}% terpakai</strong> &middot; {{queueData.printerUsage.points.toLocaleString('id-ID')}} / {{queueData.printerUsage.point_limit.toLocaleString('id-ID')}} poin</span></div>
             <strong v-if="queueData.printerUsage.needs_check" role="status">Cek tinta / isi bila perlu · sudah mencapai 50% batas</strong>
             <span v-else-if="!queueData.printerUsage.point_limit">Atur batas poin untuk pengingat 50%.</span>
             <span v-if="queueData.printerUsage.unresolved_jobs">Ada job yang perlu koreksi manual.</span>
-            <button type="button" class="ghost" @click="closeQueuePanel();go('printers')">Detail pemakaian</button>
           </div>
           <div class="printer-queue-totals">
             <div><strong>{{queueWidgetAppJobs.length}}</strong><span>Job aplikasi</span></div>
