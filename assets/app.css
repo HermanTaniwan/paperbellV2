@@ -44,7 +44,7 @@
 .usage-totals>div{padding:16px;background:#f3f6fa;border-radius:12px}
 .usage-totals strong{display:block;font-size:26px;font-variant-numeric:tabular-nums}
 .usage-totals span,.usage-progress span{display:block;font-size:13px;color:#536176}
-.usage-progress progress{display:block;width:100%;height:14px;accent-color:#3974d8;margin-bottom:8px}
+.usage-progress progress{display:block;width:100%;height:14px;accent-color:#3974d8;margin-bottom:8px;border:0;border-radius:999px;overflow:hidden;background:#dce5f1}
 .usage-actions{display:flex;align-items:flex-end;flex-wrap:wrap;gap:12px;margin:16px 0}
 .usage-actions label{display:flex;flex:1 1 180px;flex-direction:column;gap:6px}
 .usage-actions input{width:100%;box-sizing:border-box}
@@ -56,3 +56,7 @@
 .usage-queue-summary button{align-self:flex-start}
 .usage-check{background:#fff1d6;color:#754800}
 @media(max-width:600px){.usage-totals{gap:6px}.usage-totals>div{padding:10px}.usage-totals strong{font-size:22px}.usage-actions>button{width:100%}}
+
+.usage-progress progress::-webkit-progress-bar{background:#dce5f1;border-radius:999px}
+.usage-progress progress::-webkit-progress-value{background:#3974d8;border-radius:999px}
+.usage-progress progress::-moz-progress-bar{background:#3974d8;border-radius:999px}
