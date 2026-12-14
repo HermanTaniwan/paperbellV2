@@ -240,7 +240,7 @@ try {
     if ($action === 'mapping') respond($mappingService->overview((string)($_GET['q']??''),(int)($_GET['page']??1)));
     if ($action === 'save_mapping') {try{respond($mappingService->save(body()));}catch(InvalidArgumentException $e){respond(['error'=>$e->getMessage()],422);}}
     if ($action === 'paperbell_print_options') respond(['printers'=>$printing->configuredPrinters()]);
-    if ($action === 'print_paperbell') { $input=body();respond($printing->queuePaperbell(trim((string)($input['printer']??'')),(string)($input['paper']??''),(int)($input['copies']??0),(string)$_SESSION['paperbell_user'],(string)($input['page']??'1'))); }
+    if ($action === 'print_paperbell') { $input=body();respond($printing->queuePaperbell(trim((string)($input['printer']??'')),(string)($input['paper']??''),(int)($input['copies']??0),(string)$_SESSION['paperbell_user'],(string)($input['page']??'2'))); }
     if ($action === 'manual_pdfs') respond(['items'=>$pdfTools->listDocuments(),'printers'=>$printing->configuredPrinters()]);
     if ($action === 'manual_mapping_pdfs') respond(['items'=>$printing->mappingPdfChoices((string)($_GET['q']??''))]);
     if ($action === 'upload_manual_pdf') respond($pdfTools->upload($_FILES['pdf']??[],(string)$_SESSION['paperbell_user']));

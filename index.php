@@ -698,8 +698,8 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
 <label>Printer<select v-model="paperbellPrint.printer" required :disabled="paperbellPrint.loading||paperbellPrint.printing"><option value="" disabled>{{paperbellPrint.loading?'Memuat printer…':'Pilih printer'}}</option><option v-for="printer in paperbellPrint.printers" :key="printer" :value="printer">{{printer}}</option></select></label>
 <label>Jumlah lembar<input type="number" min="1" max="999" step="1" required v-model.number="paperbellPrint.copies" :disabled="paperbellPrint.printing"></label>
 <label>Ukuran kertas<select v-model="paperbellPrint.paper" :disabled="paperbellPrint.printing"><option>A5</option><option value="B5">B5 JIS</option></select></label>
-<label>Halaman / desain<select v-model="paperbellPrint.page" :disabled="paperbellPrint.printing"><option value="1">Halaman 1</option><option value="2">Halaman 2</option><option value="3">Halaman 3</option><option value="4">Halaman 4</option><option value="all">Semua 4 halaman</option></select></label>
-</div><p class="random-print-hint">{{paperbellPrint.page==='all'?'Jumlah lembar berlaku per halaman. Total '+(paperbellPrint.copies*4)+' lembar.':'Total '+paperbellPrint.copies+' lembar.'}} Dicetak satu sisi dengan kualitas normal. Siapkan kertas sesuai ukuran yang dipilih.</p></div>
+<label>Jenis kartu<select v-model="paperbellPrint.page" :disabled="paperbellPrint.printing"><option value="2">Kartu Paperbell</option><option value="3">Kartu Isi Pack</option></select></label>
+</div><p class="random-print-hint">Total {{paperbellPrint.copies}} lembar. Dicetak satu sisi dengan kualitas normal. Siapkan kertas sesuai ukuran yang dipilih.</p></div>
 <div class="manual-order-footer"><button type="button" class="ghost" :disabled="paperbellPrint.printing" @click="paperbellPrint.open=false">Batal</button><button type="submit" :disabled="paperbellPrint.loading||paperbellPrint.printing||!paperbellPrint.printer">{{paperbellPrint.printing?'Mengirim…':'Cetak'}}</button></div>
 </form></section></div>
         <div v-if="randomPrint.open" class="modal-backdrop" @click.self="randomPrint.open=false">
@@ -1750,7 +1750,7 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
 </script>
 <script src="assets/product-traffic.js?v=3"></script>
 <script src="assets/instagram-reels.js?v=1"></script>
-<script src="assets/app.js?v=183">
+<script src="assets/app.js?v=184">
 </script>
 </body>
 </html>
