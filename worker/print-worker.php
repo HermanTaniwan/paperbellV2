@@ -429,7 +429,8 @@ function cupsOptions(string $printSettings,string $printer): array
         elseif($lower==='bin=258')$options[]='InputSlot=ByPassTray';
         elseif($lower==='bin=261')$options[]='InputSlot=Rear';
     }
-    if(stripos($printer,'WF')!==false)$options[]='cupsPrintQuality=High';
+    if(in_array('quality=normal',explode(',',$printSettings),true)){$options[]='print-quality=4';$options[]='cupsPrintQuality=Normal';}
+    elseif(stripos($printer,'WF')!==false)$options[]='cupsPrintQuality=High';
     return array_values(array_unique($options));
 }
 
@@ -463,6 +464,21 @@ function cupsPrintCommand(string $printer,string $printSettings,int $copies,stri
 function submitPdfToHost(string $sumatra,string $printer,string $printSettings,int $copies,string $path):?int
 {
     if(isWindowsPrintHost()){
+        if(in_array('quality=normal',explode(',',$printSettings),true)){
+            global $root;
+            $paper=paperSizeFromPrintSettings($printSettings);
+            if(!in_array($paper,['A5','B5'],true))throw new RuntimeException('Ukuran cetak Paperbell tidak valid.');
+            $backup=$root.'/storage/print-labels/paperbell-devmode-'.bin2hex(random_bytes(8)).'.bin';
+            $settings=implode(',',array_filter(explode(',',$printSettings),static fn($token)=>$token!=='quality=normal'));
+            $result=json_decode(runProcess([
+                'powershell.exe','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass',
+                '-File',$root.'/tools/print-epson-pdf.ps1','-PrinterName',$printer,'-Paper',$paper,
+                '-BackupPath',$backup,'-Settings',$settings,'-PdfPath',$path,'-Sumatra',$sumatra,'-NormalQuality',
+            ],'Gagal mencetak Paperbell dengan kualitas normal.'),true,512,JSON_THROW_ON_ERROR);
+            if(($result['submitted']??false)!==true)throw new RuntimeException('Pengiriman Paperbell tidak berhasil.');
+            if(!empty($result['restore_error']))logLine('Pengaturan printer perlu dipulihkan: '.$result['restore_error'].'; backup: '.$backup);
+            return null;
+        }
         runProcess([$sumatra,'-print-to',$printer,'-print-settings',$printSettings,'-silent',$path],'Gagal menjalankan SumatraPDF.');
         return null;
     }
@@ -544,7 +560,8 @@ do {
         if (!is_file($job['file_path'])) throw new RuntimeException('File PDF tidak ditemukan: ' . $job['file_path']);
 
         $printPath = (string)$job['file_path'];
-        $printSettings = brotherProductPrintSettings($job, epson5790PdfPrintSettings($job, (string)$job['print_settings']));
+        $normalQuality=in_array('quality=normal',explode(',',(string)$job['print_settings']),true);
+        $printSettings = $normalQuality ? (string)$job['print_settings'] : brotherProductPrintSettings($job, epson5790PdfPrintSettings($job, (string)$job['print_settings']));
         $printPrinter = (string)$job['printer'];
         if ($job['job_type'] === 'label') {
             $stageStartedAt = microtime(true);
@@ -561,7 +578,7 @@ do {
         }
 
         $stageStartedAt = microtime(true);
-        $epsonSession=isWindowsPrintHost()&&isEpson5790ProductJob(array_replace($job,['printer'=>$printPrinter]));
+        $epsonSession=!$normalQuality&&isWindowsPrintHost()&&isEpson5790ProductJob(array_replace($job,['printer'=>$printPrinter]));
         $timings['driver'] = (int)round((microtime(true) - $stageStartedAt) * 1000);
         $spoolerName=isWindowsPrintHost()?'Windows spooler':'CUPS';
         $submitting = $db->prepare("UPDATE print_jobs SET message=? WHERE id=? AND status='processing'");

@@ -4,6 +4,7 @@ param(
  [Parameter(Mandatory=$true)][string]$BackupPath,
  [ValidateSet('simplex','duplexlong','duplexshort')][string]$Duplex='simplex',
  [int]$InputBin=7,
+ [switch]$NormalQuality,
  [switch]$Restore
 )
 $ErrorActionPreference='Stop'
@@ -39,7 +40,7 @@ try {
   $handle=[IntPtr]::Zero
   if(-not [EpsonPdfDevMode]::OpenPrinter($PrinterName,[ref]$handle,[IntPtr]::Zero)){throw 'Cannot reopen restored printer'}
   if([EpsonPdfDevMode]::DocumentProperties([IntPtr]::Zero,$handle,$PrinterName,$inputBuffer,[IntPtr]::Zero,2) -ne 1){throw 'Cannot verify restored driver'}
-  foreach($offset in @(78,80,82,88,94)){
+  foreach($offset in @(78,80,82,88,90,94,96)){
    if([Runtime.InteropServices.Marshal]::ReadInt16($inputBuffer,$offset) -ne [BitConverter]::ToInt16($raw,$offset)){throw 'Native paper settings did not restore'}
   }
   @{restored=$true}|ConvertTo-Json -Compress
@@ -70,10 +71,18 @@ try {
  [Runtime.InteropServices.Marshal]::WriteInt16($inputBuffer,82,[int16]$width)
  [Runtime.InteropServices.Marshal]::WriteInt16($inputBuffer,88,[int16]$InputBin)
  [Runtime.InteropServices.Marshal]::WriteInt16($inputBuffer,94,[int16]$duplexKind)
+ if($NormalQuality){
+  # DMRES_MEDIUM (-3) is Windows' normal quality, normalized by the driver.
+  [Runtime.InteropServices.Marshal]::WriteInt32($inputBuffer,72,($fields -bor 14 -bor 512 -bor 4096 -bor 1024 -band (-bnot 8192)))
+  [Runtime.InteropServices.Marshal]::WriteInt16($inputBuffer,90,[int16]-3)
+  [Runtime.InteropServices.Marshal]::WriteInt16($inputBuffer,96,[int16]0)
+ }
  if([EpsonPdfDevMode]::DocumentProperties([IntPtr]::Zero,$handle,$PrinterName,$outputBuffer,$inputBuffer,10) -ne 1){throw 'Driver validation failed'}
  if([Runtime.InteropServices.Marshal]::ReadInt16($outputBuffer,80) -ne $height -or [Runtime.InteropServices.Marshal]::ReadInt16($outputBuffer,82) -ne $width){throw "Driver rejected PDF dimensions for $Paper"}
  $validatedBin=[Runtime.InteropServices.Marshal]::ReadInt16($outputBuffer,88)
  $validatedDuplex=[Runtime.InteropServices.Marshal]::ReadInt16($outputBuffer,94)
+ # Single-tray printers and Brother aliases can resolve Auto to a concrete tray.
+ if($NormalQuality -and $InputBin -eq 7){$InputBin=$validatedBin}
  if($validatedBin -ne $InputBin -or $validatedDuplex -ne $duplexKind){throw "Driver '$PrinterName' rejected tray/duplex: requested tray=$InputBin duplex=$duplexKind; actual tray=$validatedBin duplex=$validatedDuplex"}
  [Runtime.InteropServices.Marshal]::WriteIntPtr($info,$outputBuffer)
  if(-not [EpsonPdfDevMode]::SetPrinter($handle,9,$info,0)){throw ('Cannot set user driver DEVMODE: '+[Runtime.InteropServices.Marshal]::GetLastWin32Error())}
@@ -85,7 +94,9 @@ try {
  $actualHeight=[Runtime.InteropServices.Marshal]::ReadInt16($inputBuffer,80)
  if($actualWidth -ne $width -or $actualHeight -ne $height -or [Runtime.InteropServices.Marshal]::ReadInt16($inputBuffer,78) -ne $kind){throw "Native driver rejected $width x $height (actual $actualWidth x $actualHeight)"}
  if([Runtime.InteropServices.Marshal]::ReadInt16($inputBuffer,88) -ne $InputBin -or [Runtime.InteropServices.Marshal]::ReadInt16($inputBuffer,94) -ne $duplexKind){throw 'Applied native tray or duplex setting is incorrect'}
- @{width_mm=$actualWidth/10;height_mm=$actualHeight/10;paperkind=$kind;input_bin=$InputBin;duplex=$duplexKind}|ConvertTo-Json -Compress
+ $actualQuality=[Runtime.InteropServices.Marshal]::ReadInt16($inputBuffer,90)
+ if($NormalQuality -and $actualQuality -eq -4){throw 'Driver rejected normal print quality'}
+ @{width_mm=$actualWidth/10;height_mm=$actualHeight/10;paperkind=$kind;input_bin=$InputBin;duplex=$duplexKind;print_quality=$actualQuality}|ConvertTo-Json -Compress
 }catch{
  if($null -ne $originalRaw -and $handle -ne [IntPtr]::Zero){
   [Runtime.InteropServices.Marshal]::Copy($originalRaw,0,$outputBuffer,$originalRaw.Length)

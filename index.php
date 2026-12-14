@@ -493,6 +493,7 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
 </details>
 </div>
 <div class="order-toolbar-actions" aria-label="Aksi order">
+<button class="ghost marketplace-sync-button" @click="openPaperbellPrint">Cetak Paperbell</button>
 <button class="ghost marketplace-sync-button manual-order-add-button" @click="openManualOrder">+ Tambah order cetak</button>
 <button class="ghost marketplace-sync-button" :disabled="loading" @click="openRandomPrint">? Cetak Random Pages</button>
 <button class="ghost marketplace-sync-button" @click="queue('shopee_sync','')" :disabled="busy">↻ Sync Shopee</button>
@@ -689,6 +690,18 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
 <div class="manual-order-footer"><button class="ghost" @click="manualOrder.open=false">Batal</button><button :disabled="!manualOrder.items.length||manualOrder.saving" @click="createManualOrder">{{manualOrder.saving?'Menyimpan…':'Buat order cetak'}}</button></div>
 </section>
 </div>
+        <div v-if="paperbellPrint.open" class="modal-backdrop" @click.self="!paperbellPrint.printing&&(paperbellPrint.open=false)">
+<section class="modal-card random-print-modal" role="dialog" aria-modal="true" aria-labelledby="paperbell-print-title">
+<div class="modal-head"><div><span class="eyebrow">PAPERBELL</span><h2 id="paperbell-print-title">Cetak Paperbell</h2><p>Paperbell {{paperbellPrint.paper}}.pdf · Kualitas normal</p></div><button class="icon-button" aria-label="Tutup" :disabled="paperbellPrint.printing" @click="paperbellPrint.open=false">×</button></div>
+<form @submit.prevent="printPaperbell">
+<div class="random-print-body"><div class="random-print-grid">
+<label>Printer<select v-model="paperbellPrint.printer" required :disabled="paperbellPrint.loading||paperbellPrint.printing"><option value="" disabled>{{paperbellPrint.loading?'Memuat printer…':'Pilih printer'}}</option><option v-for="printer in paperbellPrint.printers" :key="printer" :value="printer">{{printer}}</option></select></label>
+<label>Jumlah lembar<input type="number" min="1" max="999" step="1" required v-model.number="paperbellPrint.copies" :disabled="paperbellPrint.printing"></label>
+<label>Ukuran kertas<select v-model="paperbellPrint.paper" :disabled="paperbellPrint.printing"><option>A5</option><option value="B5">B5 JIS</option></select></label>
+<label>Halaman / desain<select v-model="paperbellPrint.page" :disabled="paperbellPrint.printing"><option value="1">Halaman 1</option><option value="2">Halaman 2</option><option value="3">Halaman 3</option><option value="4">Halaman 4</option><option value="all">Semua 4 halaman</option></select></label>
+</div><p class="random-print-hint">{{paperbellPrint.page==='all'?'Jumlah lembar berlaku per halaman. Total '+(paperbellPrint.copies*4)+' lembar.':'Total '+paperbellPrint.copies+' lembar.'}} Dicetak satu sisi dengan kualitas normal. Siapkan kertas sesuai ukuran yang dipilih.</p></div>
+<div class="manual-order-footer"><button type="button" class="ghost" :disabled="paperbellPrint.printing" @click="paperbellPrint.open=false">Batal</button><button type="submit" :disabled="paperbellPrint.loading||paperbellPrint.printing||!paperbellPrint.printer">{{paperbellPrint.printing?'Mengirim…':'Cetak'}}</button></div>
+</form></section></div>
         <div v-if="randomPrint.open" class="modal-backdrop" @click.self="randomPrint.open=false">
 <section class="modal-card random-print-modal">
 <div class="modal-head"><div><span class="eyebrow">RANDOM PAGES</span><h2>Cetak Random Pages</h2><p>Pilih sumber halaman dan pengaturan cetaknya.</p></div><button class="icon-button" @click="randomPrint.open=false">×</button></div>
@@ -1737,7 +1750,7 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
 </script>
 <script src="assets/product-traffic.js?v=3"></script>
 <script src="assets/instagram-reels.js?v=1"></script>
-<script src="assets/app.js?v=182">
+<script src="assets/app.js?v=183">
 </script>
 </body>
 </html>

@@ -247,6 +247,24 @@ final class PrintService
         if($printer===''||!in_array($printer,$this->configuredPrinters(),true))throw new RuntimeException('Printer tidak tersedia atau dinonaktifkan.');$mapping=['page_from'=>1,'page_to'=>0,'copies'=>1,'duplex'=>'simplex','paper'=>'DEFAULT','printer'=>$printer];$options=$this->normalizePrintOptions($mapping,$input);$settings=$this->productSettings($mapping,(int)$options['copies'],$options);$id=$this->insertJob($type,'',null,$file,$printer,$settings,(int)$options['copies'],$user);return['ok'=>true,'id'=>$id,'options'=>$options];
     }
 
+    public function queuePaperbell(string $printer, string $paper, int $copies, string $user, string $page = '1'): array
+    {
+        if (!in_array($paper, ['A5','B5'], true)) throw new InvalidArgumentException('Pilih ukuran A5 atau B5.');
+        if ($copies < 1 || $copies > 999) throw new InvalidArgumentException('Jumlah lembar harus 1 sampai 999.');
+        if (!in_array($page, ['1','2','3','4','all'], true)) throw new InvalidArgumentException('Pilih halaman 1 sampai 4 atau semua halaman.');
+        if (!in_array($printer, $this->configuredPrinters(), true)) throw new InvalidArgumentException('Pilih printer yang tersedia.');
+        $file = '';
+        foreach (['M:/My Drive/Paperbell', 'G:/My Drive/Paperbell'] as $directory) {
+            $candidate = $directory.'/Paperbell '.$paper.'.pdf';
+            if (is_file($candidate)) { $file = $candidate; break; }
+        }
+        if ($file === '') throw new RuntimeException('Paperbell '.$paper.'.pdf tidak ditemukan di folder My Drive/Paperbell.');
+        $settings = ($page === 'all' ? '1-4' : $page).',simplex,noscale,paper='.$paper.',bin=7,quality=normal';
+        if ($copies > 1) $settings .= ','.$copies.'x';
+        $id = $this->insertJob('manual', '', null, $file, $printer, $settings, $copies, $user);
+        return ['ok'=>true, 'id'=>$id];
+    }
+
     public function mappingPdfChoices(string $query): array
     {
         $query=trim($query);$params=[];$where="file_path<>''";
