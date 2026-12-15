@@ -1,5 +1,6 @@
 import io
 import math
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -7,6 +8,8 @@ from typing import Any
 from PIL import Image, ImageChops
 from pypdf import PdfReader, PdfWriter, Transformation
 from pypdf._page import PageObject
+from pypdf._cmap import get_encoding
+from pypdf.generic import ArrayObject, ByteStringObject, ContentStream, DecodedStreamObject, FloatObject, NameObject
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 
@@ -31,6 +34,138 @@ CONTINUATION_NOISE_LIMIT_POINTS = 7 * MM_TO_POINTS
 MAX_SOURCE_PAGES = 20
 PROMO_WHITE_THRESHOLD = 18
 PROMO_IMAGE = Path(__file__).resolve().parents[1] / "assets" / "label-unboxing.jpeg"
+
+
+def color_hole_counts(page: PageObject) -> None:
+    """Change only matching glyph colors, retaining fonts, positions and barcodes."""
+    visited = set()
+    forms = {}
+
+    def recolor(container: Any, resources: Any, is_page: bool = False) -> None:
+        if id(container) in visited:
+            return
+        visited.add(id(container))
+        stream = container.get_contents() if is_page else ContentStream(container, page.pdf)
+        if stream is None:
+            return
+        fonts = resources.get("/Font", {})
+        font = None
+        font_stack = []
+        fill = [([FloatObject(0)], b"g")]
+        stroke = [([FloatObject(0)], b"G")]
+        original_colors = {}
+        text = []
+        glyphs = []
+        strings = {}
+        for operation_index, (operands, operator) in enumerate(stream.operations):
+            if operator == b"q":
+                font_stack.append((font, fill, stroke))
+            elif operator == b"Q" and font_stack:
+                font, fill, stroke = font_stack.pop()
+            elif operator == b"Tf":
+                font = get_encoding(fonts[operands[0]].get_object())
+            elif operator in (b"g", b"rg", b"k", b"cs"):
+                fill = [(operands, operator)]
+            elif operator in (b"G", b"RG", b"K", b"CS"):
+                stroke = [(operands, operator)]
+            elif operator in (b"sc", b"scn"):
+                fill = [entry for entry in fill if entry[1] not in (b"sc", b"scn")] + [(operands, operator)]
+            elif operator in (b"SC", b"SCN"):
+                stroke = [entry for entry in stroke if entry[1] not in (b"SC", b"SCN")] + [(operands, operator)]
+            elif operator in (b"BT", b"ET", b"Tm", b"Td", b"TD", b"T*", b"Do"):
+                text.append("\n")
+                glyphs.append(None)
+            if operator not in (b"Tj", b"TJ", b"'", b'"') or font is None:
+                continue
+            if operator in (b"'", b'"'):
+                text.append("\n")
+                glyphs.append(None)
+            values = operands[0] if operator == b"TJ" else [operands[-1]]
+            for value_index, value in enumerate(values):
+                if not isinstance(value, (str, bytes)):
+                    continue
+                raw = value.original_bytes if hasattr(value, "original_bytes") else bytes(value)
+                encoding, mapping = font
+                try:
+                    decoded = raw.decode(encoding) if isinstance(encoding, str) else "".join(encoding.get(c, chr(c)) for c in raw)
+                    units = ([c.encode(encoding) for c in decoded] if isinstance(encoding, str)
+                             else [bytes([c]) for c in raw])
+                except (UnicodeError, LookupError):
+                    continue
+                if b"".join(units) != raw:
+                    continue
+                key = (operation_index, value_index)
+                strings[key] = [(unit, None) for unit in units]
+                original_colors[key] = fill + stroke
+                for glyph_index, character in enumerate(decoded):
+                    mapped = mapping.get(character, character)
+                    text.extend(mapped)
+                    glyphs.extend([(key, glyph_index)] * len(mapped))
+
+        for match in re.finditer(r"(?<!\w)(26|6)\s*lubang\b", "".join(text), re.IGNORECASE):
+            color = (1, 0, 0) if match[1] == "6" else (0, 0, 1)
+            for glyph in glyphs[match.start():match.end()]:
+                if glyph is not None:
+                    key, index = glyph
+                    strings[key][index] = (strings[key][index][0], color)
+
+        def show_string(key: tuple, value: Any) -> list:
+            units = strings.get(key, [])
+            if not any(color is not None for _, color in units):
+                return [([value], b"Tj")]
+            result = []
+            start = 0
+            while start < len(units):
+                color = units[start][1]
+                end = start + 1
+                while end < len(units) and units[end][1] == color:
+                    end += 1
+                if color is not None:
+                    result.extend([([FloatObject(c) for c in color], b"rg"),
+                                   ([FloatObject(c) for c in color], b"RG")])
+                result.append(([ByteStringObject(b"".join(unit for unit, _ in units[start:end]))], b"Tj"))
+                if color is not None:
+                    result.extend(original_colors[key])
+                start = end
+            return result
+
+        colored_operations = {index for (index, _), units in strings.items()
+                              if any(color is not None for _, color in units)}
+        operations = []
+        for index, (operands, operator) in enumerate(stream.operations):
+            if index in colored_operations:
+                if operator == b'"':
+                    operations.extend([([operands[0]], b"Tw"), ([operands[1]], b"Tc")])
+                if operator in (b"'", b'"'):
+                    operations.append(([], b"T*"))
+                values = operands[0] if operator == b"TJ" else [operands[-1]]
+                for value_index, value in enumerate(values):
+                    if isinstance(value, (str, bytes)):
+                        operations.extend(show_string((index, value_index), value))
+                    else:
+                        operations.append(([ArrayObject([value])], b"TJ"))
+            else:
+                operations.append((operands, operator))
+        stream.operations = operations
+        if is_page:
+            container[NameObject("/Contents")] = stream
+        else:
+            container.set_data(stream.get_data())
+        for name, reference in list(resources.get("/XObject", {}).items()):
+            form = reference.get_object()
+            if form.get("/Subtype") == "/Form":
+                if id(form) in forms:
+                    resources["/XObject"][name] = forms[id(form)]
+                    continue
+                decoded_form = DecodedStreamObject()
+                decoded_form.update({key: value for key, value in form.items()
+                                     if key not in ("/Filter", "/DecodeParms", "/Length")})
+                decoded_form.set_data(form.get_data())
+                forms[id(form)] = decoded_form
+                resources["/XObject"][name] = decoded_form
+                recolor(decoded_form, decoded_form.get("/Resources", resources))
+
+    recolor(page, page["/Resources"], True)
 
 
 def color_is_white(color: object) -> bool:
@@ -251,6 +386,9 @@ def prepare_label(
 
     if not crop_heights:
         raise RuntimeError("PDF label tidak memiliki konten yang dapat dicetak")
+
+    for source_page, _ in crop_heights:
+        color_hole_counts(source_page)
 
     max_source_width = max(float(page.mediabox.width) for page, _ in crop_heights)
     max_source_height = max(float(page.mediabox.height) for page, _ in crop_heights)

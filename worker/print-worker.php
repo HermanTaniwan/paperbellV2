@@ -376,12 +376,12 @@ POWERSHELL, [
 
 function labelPrintSettings(string $printer): string
 {
-    $parts = ['1-', 'simplex', 'monochrome', 'noscale'];
+    $parts = ['1-', 'simplex', 'color', 'noscale'];
     if (stripos($printer, 'L3210') !== false) {
         if (!isWindowsPrintHost()) {
             $parts[] = 'paper=A6';
             $parts[] = 'media-type=PLAIN_NORMAL';
-            $parts[] = 'ink=MONO';
+            $parts[] = 'ink=COLOR';
         } else {
             // Sumatra updates the job DEVMODE, including the Epson media size.
             $parts[] = 'paper=A6';

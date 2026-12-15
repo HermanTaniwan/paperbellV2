@@ -13,7 +13,7 @@ if ($preview['path'] !== $prepared['path'] || $preview['path'] !== $workerPath) 
     throw new RuntimeException('L3210 must submit the same PDF file served by the preview.');
 }
 $settings = explode(',', labelPrintSettings('EPSON L3210 Series'));
-foreach (['paper=A6','noscale','simplex','monochrome'] as $expected) {
+foreach (['paper=A6','noscale','simplex','color'] as $expected) {
     if (!in_array($expected,$settings,true)) throw new RuntimeException('Missing setting: '.$expected);
 }
 if (in_array('paperkind=88',$settings,true)) throw new RuntimeException('Legacy B6 paper override must not be used.');
