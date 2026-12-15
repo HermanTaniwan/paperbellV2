@@ -12,13 +12,19 @@ final class LooseleafMixService
     {
         $groups=[];$skipped=[];
         foreach($rows as $row){
+            $identitySku=$row['sku_id'];
+            // Flower Part 2 legacy rows omit both group L and its SKU prefix.
+            // Normalize only for grouping; preserve the original source mappings.
+            if($row['group_name']===''&&$row['product_code']==='FL2'&&str_starts_with($identitySku,'FL2')&&preg_match('/FLOWER\s+Part\s+2/i',$row['product_name'])){
+                $row['group_name']='L';$identitySku='L'.$identitySku;
+            }
             if($row['group_name']!=='L'||!in_array(strtoupper($row['variant_2']),self::TYPES,true))continue;
             $type=strtoupper($row['variant_2']);
             // Derive the hole suffix from the full SKU, never from a shared parent SKU.
             $prefix='L'.$row['product_code'].$row['variant_1'];
             $expected=$prefix.$type.$row['paper'];
-            $suffix=substr($row['sku_id'],strlen($expected));
-            if(!str_starts_with($row['sku_id'],$expected)||!in_array($suffix,['','H6','H20'],true)){
+            $suffix=substr($identitySku,strlen($expected));
+            if(!str_starts_with($identitySku,$expected)||!in_array($suffix,['','H6','H20'],true)){
                 $skipped[]=['sku'=>$row['sku_id'],'reason'=>'Pola SKU tidak dikenali'];continue;
             }
             $sku=$prefix.'MIX'.$row['paper'].$suffix;
@@ -58,7 +64,7 @@ final class LooseleafMixService
 
     public function catalog(): array
     {
-        return self::plan($this->db->query("SELECT * FROM data_mappings WHERE group_name='L' AND variant_2<>'MIX' ORDER BY sku_id")->fetchAll());
+        return self::plan($this->db->query("SELECT * FROM data_mappings WHERE (group_name='L' OR (group_name='' AND product_code='FL2')) AND variant_2<>'MIX' ORDER BY sku_id")->fetchAll());
     }
 
     public static function isMix(array $mapping): bool

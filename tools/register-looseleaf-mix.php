@@ -14,6 +14,11 @@ $catalog=$service->catalog();
 $apply=in_array('--apply',$argv,true);
 $only=null;
 foreach($argv as $argument)if(str_starts_with($argument,'--sku='))$only=substr($argument,6);
+foreach($argv as $argument)if(str_starts_with($argument,'--code=')){
+    $code=substr($argument,7);
+    $catalog['items']=array_filter($catalog['items'],static fn($entry)=>$entry['mapping']['product_code']===$code);
+    if(!$catalog['items'])throw new RuntimeException('Kode produk Mix tidak tersedia: '.$code);
+}
 if($only!==null){
     if(!isset($catalog['items'][$only]))throw new RuntimeException('SKU Mix tidak tersedia: '.$only);
     $catalog['items']=[$only=>$catalog['items'][$only]];

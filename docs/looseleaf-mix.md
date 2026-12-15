@@ -18,6 +18,7 @@ separate jobs.
 ```powershell
 C:\xampp\php\php.exe tools/register-looseleaf-mix.php
 C:\xampp\php\php.exe tools/register-looseleaf-mix.php --sku=LKUCAMIXA5 --apply
+C:\xampp\php\php.exe tools/register-looseleaf-mix.php --code=FL2 --apply
 C:\xampp\php\php.exe tools/register-looseleaf-mix.php --apply
 ```
 
@@ -41,6 +42,10 @@ the ordinary variant's pack size.
 A legacy filename containing whitespace immediately before `.pdf` is accepted
 only when exactly one matching file exists in the source directory. This
 does not rename files or alter the original source mappings.
+
+Flower Part 2 also includes legacy source rows whose group is empty and
+whose SKU omits the initial `L`. These are normalized only while grouping,
+without editing their original IDs or source mapping fields.
 
 ## Cache and source changes
 
@@ -66,10 +71,48 @@ listing changes are separate from local registration and require the final
 commercial settings. Mix stock represents complete ready-made packs; it
 does not deduct stock from the individual note-type SKUs.
 
+## Publish Mix to existing marketplace listings
+
+`tools/publish-looseleaf-mix.php` appends Mix options to existing Shopee and
+TikTok listings from an inspected catalog snapshot. The supported product
+codes are FL1, FL2, GIR, KU2, KUC, MAT and RAB. Christmas is explicitly
+excluded. The snapshot contains only product/catalog data, never OAuth
+credentials. Requests always use credentials from the local OAuth vault.
+
+```powershell
+# Inspect the concrete payloads without sending marketplace writes.
+C:\xampp\php\php.exe tools/publish-looseleaf-mix.php --snapshot=<catalog.json> --stock=<quantity>
+# Start with one product and provider, then repeat for the remaining listings.
+C:\xampp\php\php.exe tools/publish-looseleaf-mix.php --snapshot=<catalog.json> --stock=<quantity> --provider=shopee --code=GIR --apply
+```
+
+Publication requires an explicit initial stock quantity. New Mix prices use
+the existing ordinary variant price for the same design and paper/hole
+option on that marketplace, and conflicting source prices block the plan.
+TikTok Flower Part 1 has no legacy A5 six-hole choices; its new A5 six-hole
+Mix reuses the existing A5 paper, weight and price.
+
+Apply rereads the selected listing before planning, saves its full previous
+catalog and exact request payload under a unique runtime audit directory,
+and preserves all existing model/SKU IDs. Shopee appends three size options
+and then adds their models. TikTok sends all current SKU IDs plus the new
+SKUs, omitting prices and inventory from existing SKUs so purchases cannot
+be undone by a stale inventory value. Existing design image URIs are reused.
+New Shopee model identities are explicitly linked to the local Mix mapping;
+shared parent SKUs are never assigned to Mix.
+
+The tool verifies the returned SKU set and preservation of existing IDs.
+Accepted edits that have not appeared after the bounded verification loop
+are recorded as `accepted_pending`; inspect the marketplace audit status
+before retrying an uncertain write. Rerunning after a confirmed success
+adds nothing. Missing listings require separate handling; the tool does not
+create new parent products or replace a partial legacy catalog.
+
 ## Validation
 
 ```powershell
 C:\xampp\php\php.exe tests/LooseleafMixServiceTest.php
+C:\xampp\php\php.exe tests/MarketplaceMixPlanTest.php
 storage/runtime/python-full/python.exe tests/build_bundle_pdf_test.py
 C:\xampp\php\php.exe -d zend.assertions=1 -d assert.exception=1 tests/PrintServiceFileCacheTest.php
 C:\xampp\php\php.exe tests/BrotherProductPrintTest.php

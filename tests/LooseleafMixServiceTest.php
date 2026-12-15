@@ -33,6 +33,8 @@ mixCheck(!LooseleafMixService::plan([$rows[0]])['items'],'Single-type products m
 mixCheck(!LooseleafMixService::plan([...$rows,$rows[0]])['items'],'Duplicate types must be skipped');
 $planner=$rows;foreach($planner as &$row)$row['group_name']='U';unset($row);
 mixCheck(!LooseleafMixService::plan($planner)['items'],'Planner products must not be included');
+$legacy=mixRows('FL2');foreach($legacy as &$row){$row['group_name']='';$row['sku_id']=substr($row['sku_id'],1);$row['product_name']='FLOWER Part 2';}unset($row);
+mixCheck(isset(LooseleafMixService::plan($legacy)['items']['LFL2AMIXA5']),'Legacy Flower Part 2 source rows must be grouped without editing their IDs');
 
 // Exercise the real PDF builder and queue service against an isolated, in-memory DB.
 $root=dirname(__DIR__);$config=require $root.'/config.php';
