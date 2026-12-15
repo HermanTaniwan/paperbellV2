@@ -9,8 +9,12 @@ from pypdf import PdfReader, PdfWriter
 def build(components, output):
     writer = PdfWriter()
     counts = []
+    readers = {}
     for component in components:
-        reader = PdfReader(component["file_path"])
+        path = str(Path(component["file_path"]))
+        if path not in readers:
+            readers[path] = PdfReader(path)
+        reader = readers[path]
         start = int(component["page_from"])
         end = int(component["page_to"]) or len(reader.pages)
         if not 1 <= start <= end <= len(reader.pages):

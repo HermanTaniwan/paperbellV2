@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__.'/CourierPrintPolicy.php';
 require_once __DIR__.'/InventoryStock.php';
+require_once __DIR__.'/LooseleafMixService.php';
 
 final class PrintService
 {
@@ -158,7 +159,7 @@ final class PrintService
     {
         $stmt=$this->db->prepare("SELECT id,order_sn,item_key,model_sku,item_sku,item_name,model_name,qty,printed,printed_odd,printed_even,status FROM order_process WHERE order_sn=? ORDER BY id");$stmt->execute([$orderSn]);$items=[];
         $installed=$this->configuredPrinters();
-        while($line=$stmt->fetch()){$mapping=$this->resolveMapping($line);if($mapping)$mapping['file_path']=$this->pathResolver->resolve((string)$mapping['file_path']);$defaultPrinter=$mapping?$this->resolveMappedPrinter((string)$mapping['printer']):'';$printOptions=$mapping?$this->normalizePrintOptions($mapping,[]):null;if($printOptions)$printOptions['copies']=max(1,(int)$line['qty'])*(int)$printOptions['copies'];$items[]=['line'=>$line,'mapping'=>$mapping,'print_options'=>$printOptions,'ready'=>$mapping!==null&&is_file($mapping['file_path']),'reason'=>$mapping===null?'Mapping tidak ditemukan':(!is_file($mapping['file_path'])?'File PDF tidak ditemukan':'Siap'),'file_name'=>$mapping?basename((string)$mapping['file_path']):'','default_printer'=>$defaultPrinter,'printer_available'=>$defaultPrinter!==''&&in_array($defaultPrinter,$installed,true)];}
+        while($line=$stmt->fetch()){try{$mapping=$this->resolveMapping($line);}catch(RuntimeException $error){$items[]=['line'=>$line,'mapping'=>null,'print_options'=>null,'ready'=>false,'reason'=>$error->getMessage(),'file_name'=>'','default_printer'=>'','printer_available'=>false];continue;}if($mapping)$mapping['file_path']=$this->pathResolver->resolve((string)$mapping['file_path']);$defaultPrinter=$mapping?$this->resolveMappedPrinter((string)$mapping['printer']):'';$printOptions=$mapping?$this->normalizePrintOptions($mapping,[]):null;if($printOptions)$printOptions['copies']=max(1,(int)$line['qty'])*(int)$printOptions['copies'];$items[]=['line'=>$line,'mapping'=>$mapping,'print_options'=>$printOptions,'ready'=>$mapping!==null&&is_file($mapping['file_path']),'reason'=>$mapping===null?'Mapping tidak ditemukan':(!is_file($mapping['file_path'])?'File PDF tidak ditemukan':'Siap'),'file_name'=>$mapping?basename((string)$mapping['file_path']):'','default_printer'=>$defaultPrinter,'printer_available'=>$defaultPrinter!==''&&in_array($defaultPrinter,$installed,true)];}
         return $items;
     }
 
@@ -283,7 +284,7 @@ final class PrintService
     {
         if(!in_array($jobType,['manual','stock'],true))throw new InvalidArgumentException('Jenis job mapping tidak valid.');
         if($mappingId<=0)throw new InvalidArgumentException('Pilih PDF dari Data Mapping terlebih dahulu.');$stmt=$this->db->prepare('SELECT * FROM data_mappings WHERE id=?');$stmt->execute([$mappingId]);$mapping=$stmt->fetch();
-        if(!$mapping)throw new RuntimeException('Data Mapping tidak ditemukan. Silakan pilih ulang setelah sinkronisasi.');$file=$this->pathResolver->resolve((string)$mapping['file_path']);if(!is_file($file)||strtolower(pathinfo($file,PATHINFO_EXTENSION))!=='pdf')throw new RuntimeException('File PDF pada Data Mapping tidak ditemukan.');
+        if(!$mapping)throw new RuntimeException('Data Mapping tidak ditemukan. Silakan pilih ulang setelah sinkronisasi.');$mapping=$this->prepareMapping($mapping);$file=$this->pathResolver->resolve((string)$mapping['file_path']);if(!is_file($file)||strtolower(pathinfo($file,PATHINFO_EXTENSION))!=='pdf')throw new RuntimeException('File PDF pada Data Mapping tidak ditemukan.');
         $printer=trim($printer!==''?$printer:$this->resolveMappedPrinter((string)$mapping['printer']));if($printer===''||!in_array($printer,$this->configuredPrinters(),true))throw new RuntimeException('Printer tidak tersedia atau dinonaktifkan.');
         $mapping['printer']=$printer;$options=$this->normalizePrintOptions($mapping,$input);$copies=(int)$options['copies'];$id=$this->insertJob($jobType,$reference,null,$file,$printer,$this->productSettings($mapping,$copies,$options),$copies,$user);
         return['ok'=>true,'id'=>$id,'copies'=>$copies,'printer'=>$printer,'options'=>$options];
@@ -306,8 +307,15 @@ final class PrintService
     {
         if($special=$this->specialPdfMapping((string)($line['item_key']??'')))return$special;
         $keys=$this->lineKeys($line);
-        $exact=$this->db->prepare("SELECT * FROM data_mappings WHERE LOWER(REPLACE(sku_id,' ',''))=? LIMIT 1");foreach($keys as $key){$exact->execute([$key]);if($m=$exact->fetch())return$m;}
-        $stmt=$this->db->prepare('SELECT m.* FROM mapping_aliases a JOIN data_mappings m ON m.id=a.mapping_id WHERE a.alias_key=? LIMIT 1');foreach($keys as $key){$stmt->execute([$key]);if($m=$stmt->fetch())return$m;}return null;
+        $exact=$this->db->prepare("SELECT * FROM data_mappings WHERE LOWER(REPLACE(sku_id,' ',''))=? LIMIT 1");foreach($keys as $key){$exact->execute([$key]);if($m=$exact->fetch())return $this->prepareMapping($m);}
+        $stmt=$this->db->prepare('SELECT m.* FROM mapping_aliases a JOIN data_mappings m ON m.id=a.mapping_id WHERE a.alias_key=? LIMIT 1');foreach($keys as $key){$stmt->execute([$key]);if($m=$stmt->fetch())return $this->prepareMapping($m);}return null;
+    }
+
+    public function prepareMapping(array $mapping): array
+    {
+        if(!LooseleafMixService::isMix($mapping))return $mapping;
+        $config=require dirname(__DIR__).'/config.php';
+        return (new LooseleafMixService($this->db,dirname(__DIR__),$config['printing']['python'],$this->pathResolver))->prepare($mapping);
     }
 
     private function specialPdfMapping(string $itemKey): ?array
