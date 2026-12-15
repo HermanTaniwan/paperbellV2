@@ -4,6 +4,8 @@ from pathlib import Path
 
 from pypdf import PdfReader
 from reportlab.pdfgen import canvas
+from PIL import Image, ImageChops
+from reportlab.lib.utils import ImageReader
 import pdfplumber
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -17,6 +19,13 @@ def source_pdf(path: Path, height_mm: float, content_depth_mm: float) -> None:
     output.drawString(10, page_height - 15, "SHIPPING LABEL")
     output.drawString(10, page_height - content_depth_mm * MM_TO_POINTS, "END OF LABEL")
     output.save()
+
+
+def assert_grayscale_images(page) -> None:
+    for image in page.images:
+        red, green, blue = image.image.convert("RGB").split()
+        assert ImageChops.difference(red, green).getbbox() is None
+        assert ImageChops.difference(red, blue).getbbox() is None
 
 
 with tempfile.TemporaryDirectory(prefix="paperbell-a6-label-") as directory:
@@ -39,10 +48,21 @@ with tempfile.TemporaryDirectory(prefix="paperbell-a6-label-") as directory:
     short_pages = PdfReader(str(short_output)).pages
     assert len(short_pages) == 1
     assert sum(len(list(page.images)) for page in short_pages) > 0
+    for page in short_pages:
+        assert_grayscale_images(page)
 
     colors_source = root / "colors.pdf"
     colors_output = root / "colors-ready.pdf"
     output = canvas.Canvas(str(colors_source), pagesize=(PAPER_WIDTH_POINTS, A6_HEIGHT_POINTS))
+    output.setFillColorRGB(1, 0, 0)
+    output.drawString(10, 400, "JNE WARNING")
+    output.setFillColorCMYK(1, 0, 0, 0)
+    output.rect(180, 380, 20, 15, fill=1, stroke=0)
+    logo = Image.new("RGB", (8, 8), "blue")
+    output.drawImage(ImageReader(logo), 210, 380, 15, 15)
+    output.drawInlineImage(logo, 230, 380, 15, 15)
+    output.drawImage(ImageReader(Image.new("RGBA", (8, 8), (255, 0, 0, 128))),
+                     250, 380, 15, 15, mask="auto")
     output.setFillColorRGB(0, 0, 0)
     for y, label in [(380, "A5 6 Lubang"), (360, "B5 26 lubang"),
                      (340, "36 lubang / 126 lubang / 20 lubang")]:
@@ -70,10 +90,14 @@ with tempfile.TemporaryDirectory(prefix="paperbell-a6-label-") as directory:
         chars = pdf.pages[0].chars
         red = "".join(c["text"] for c in chars if c["non_stroking_color"] == (1, 0, 0))
         blue = "".join(c["text"] for c in chars if c["non_stroking_color"] == (0, 0, 1))
-        black = "".join(c["text"] for c in chars if c["non_stroking_color"] == (0, 0, 0))
+        black = "".join(c["text"] for c in chars if c["non_stroking_color"] in (0, (0,), (0, 0, 0)))
         assert red == "6 Lubang6 lubang", red
         assert blue == "26 lubang26 lubang", blue
         assert "36 lubang / 126 lubang / 20 lubang" in black, black
+        for character in chars:
+            color = character["non_stroking_color"]
+            assert isinstance(color, (int, float)) or len(color) == 1 or color in ((1, 0, 0), (0, 0, 1)), color
+        assert all(isinstance(rect["non_stroking_color"], (int, float)) for rect in pdf.pages[0].rects)
         with pdfplumber.open(colors_source) as original:
             original_chars = original.pages[0].chars
             assert len(chars) == len(original_chars)
@@ -84,5 +108,6 @@ with tempfile.TemporaryDirectory(prefix="paperbell-a6-label-") as directory:
     source_text = PdfReader(colors_source).pages[0].extract_text()
     output_text = PdfReader(colors_output).pages[0].extract_text()
     assert source_text.split() == output_text.split(), (source_text, output_text)
+    assert_grayscale_images(PdfReader(colors_output).pages[0])
 
 print("A6 label preparation tests passed")

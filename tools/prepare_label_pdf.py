@@ -2,6 +2,7 @@ import io
 import math
 import re
 import sys
+import zlib
 from pathlib import Path
 from typing import Any
 
@@ -9,7 +10,8 @@ from PIL import Image, ImageChops
 from pypdf import PdfReader, PdfWriter, Transformation
 from pypdf._page import PageObject
 from pypdf._cmap import get_encoding
-from pypdf.generic import ArrayObject, ByteStringObject, ContentStream, DecodedStreamObject, FloatObject, NameObject
+from pypdf.generic import ArrayObject, ByteStringObject, ContentStream, DecodedStreamObject, DictionaryObject, FloatObject, NameObject, NumberObject
+from pypdf.generic._image_xobject import _xobj_to_image
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 
@@ -34,6 +36,89 @@ CONTINUATION_NOISE_LIMIT_POINTS = 7 * MM_TO_POINTS
 MAX_SOURCE_PAGES = 20
 PROMO_WHITE_THRESHOLD = 18
 PROMO_IMAGE = Path(__file__).resolve().parents[1] / "assets" / "label-unboxing.jpeg"
+
+
+def grayscale_label(page: PageObject) -> None:
+    """Keep label vectors sharp while removing color from artwork and images."""
+    converted = {}
+
+    def gray_image(image: Image.Image) -> DecodedStreamObject:
+        bitmap = image.convert("L")
+        result = DecodedStreamObject()
+        result.update({NameObject("/Type"): NameObject("/XObject"),
+                       NameObject("/Subtype"): NameObject("/Image"),
+                       NameObject("/Width"): NumberObject(bitmap.width),
+                       NameObject("/Height"): NumberObject(bitmap.height),
+                       NameObject("/ColorSpace"): NameObject("/DeviceGray"),
+                       NameObject("/BitsPerComponent"): NumberObject(8)})
+        result.set_data(bitmap.tobytes())
+        if "A" in image.getbands():
+            result[NameObject("/SMask")] = gray_image(image.getchannel("A"))
+        return result.flate_encode()
+
+    def gray_color(operands: Any) -> float:
+        values = [float(value) for value in operands]
+        if len(values) == 4:
+            cyan, magenta, yellow, black = values
+            values = [1 - min(1, ink + black) for ink in (cyan, magenta, yellow)]
+        if len(values) == 3:
+            return sum(value * weight for value, weight in zip(values, (0.299, 0.587, 0.114)))
+        return values[0]
+
+    def visit(container: Any, resources: Any, is_page: bool = False) -> None:
+        stream = container.get_contents() if is_page else ContentStream(container, page.pdf)
+        if stream is None:
+            return
+        operations = []
+        for operands, operator in stream.operations:
+            if operator in (b"rg", b"RG", b"k", b"K", b"sc", b"SC", b"scn", b"SCN") and operands and all(
+                isinstance(value, (int, float)) for value in operands
+            ):
+                operations.append(([FloatObject(gray_color(operands))], b"G" if operator.isupper() else b"g"))
+            elif operator in (b"cs", b"CS"):
+                # All following numeric color values are converted to DeviceGray.
+                operations.append(([NameObject("/DeviceGray")], operator))
+            elif operator == b"INLINE IMAGE":
+                # Let pypdf decode abbreviated inline image settings and filters.
+                inline_page = PageObject.create_blank_page(width=1, height=1)
+                inline_page[NameObject("/Resources")] = resources
+                inline_stream = ContentStream(None, page.pdf)
+                inline_stream.operations = [(operands, operator)]
+                inline_page[NameObject("/Contents")] = inline_stream
+                image = inline_page.images[0].image
+                bitmap = image.convert("L")
+                operations.append(({"settings": DictionaryObject({NameObject("/W"): NumberObject(bitmap.width),
+                                                  NameObject("/H"): NumberObject(bitmap.height),
+                                                  NameObject("/BPC"): NumberObject(8),
+                                                  NameObject("/CS"): NameObject("/G"),
+                                                  NameObject("/F"): NameObject("/Fl")}),
+                                    "data": zlib.compress(bitmap.tobytes())}, operator))
+            else:
+                operations.append((operands, operator))
+        stream.operations = operations
+        if is_page:
+            container[NameObject("/Contents")] = stream
+        else:
+            container.set_data(stream.get_data())
+        for name, reference in list(resources.get("/XObject", {}).items()):
+            item = reference.get_object()
+            if id(item) in converted:
+                resources["/XObject"][name] = converted[id(item)]
+            elif item.get("/Subtype") == "/Image" and not item.get("/ImageMask"):
+                _, _, image = _xobj_to_image(item)
+                replacement = gray_image(image)
+                converted[id(item)] = replacement
+                resources["/XObject"][name] = replacement
+            elif item.get("/Subtype") == "/Form":
+                replacement = DecodedStreamObject()
+                replacement.update({key: value for key, value in item.items()
+                                    if key not in ("/Filter", "/DecodeParms", "/Length")})
+                replacement.set_data(item.get_data())
+                converted[id(item)] = replacement
+                resources["/XObject"][name] = replacement
+                visit(replacement, replacement.get("/Resources", resources))
+
+    visit(page, page["/Resources"], True)
 
 
 def color_hole_counts(page: PageObject) -> None:
@@ -292,7 +377,7 @@ def promo_image_and_aspect() -> tuple[ImageReader, float]:
         # resi. Preserve the original horizontal alignment and bottom artwork.
         bitmap = bitmap.crop((0, content_box[1], bitmap.width, bitmap.height))
 
-    image = ImageReader(bitmap)
+    image = ImageReader(bitmap.convert("L"))
     image_width, image_height = bitmap.size
     if image_width <= 0 or image_height <= 0:
         raise RuntimeError("Ukuran gambar pemberitahuan unboxing tidak valid")
@@ -388,6 +473,7 @@ def prepare_label(
         raise RuntimeError("PDF label tidak memiliki konten yang dapat dicetak")
 
     for source_page, _ in crop_heights:
+        grayscale_label(source_page)
         color_hole_counts(source_page)
 
     max_source_width = max(float(page.mediabox.width) for page, _ in crop_heights)
