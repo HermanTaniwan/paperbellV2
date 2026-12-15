@@ -16,6 +16,12 @@ $keys = InventoryStock::candidates(['item_key'=>'TESTA5H6'], ['sku_id'=>'TESTA5H
 checkInventory($keys === ['TESTA5H6', $raw], 'Finished stock precedes shared stock, without duplicates');
 checkInventory(InventoryStock::candidates(['item_key'=>'testa5h6'], ['sku_id'=>'TESTA5H6']) === $keys, 'Case variants do not count stock twice');
 checkInventory(count(InventoryStock::candidates(['item_key'=>'unknown'], null)) === 1, 'Unmapped items cannot borrow shared stock');
+checkInventory(InventoryStock::unpunchedKey('COTRTRAA5-6') === 'UNPUNCHED:COTRTRAA5', 'Transparent cover hole patterns share stock');
+foreach (['COTRTRAA5', 'COTRTRAA5-6'] as $cover) {
+    checkInventory(InventoryStock::candidates(['item_key'=>$cover], null) === [$cover, 'UNPUNCHED:COTRTRAA5'], 'Physical transparent cover can use shared stock without a PDF mapping');
+}
+checkInventory(InventoryStock::candidates(['item_key'=>'COTRTRAB5'], null) === ['COTRTRAB5'], 'B5 covers cannot borrow A5 stock');
+checkInventory(InventoryStock::candidates(['item_key'=>'COTRHPEA5'], null) === ['COTRHPEA5'], 'Other cover colors cannot borrow transparent stock');
 checkInventory(InventoryStock::quantities($keys, ['testa5h6'=>1, strtolower($raw)=>4]) === ['ready'=>1,'unpunched'=>4,'total'=>5], 'Availability combines finished and shared stock');
 
 // Connection-local temporary tables shadow the live tables. No live stock,
@@ -27,6 +33,14 @@ $db->exec('CREATE TEMPORARY TABLE inventory_movements (item_key VARCHAR(255), mo
 $db->exec('CREATE TEMPORARY TABLE data_mappings (sku_id VARCHAR(255) PRIMARY KEY) ENGINE=InnoDB');
 try {
     $put = $db->prepare('INSERT INTO product_inventory(item_key,qty) VALUES(?,?)');
+    $put->execute(['UNPUNCHED:COTRTRAA5',50]);
+    $db->beginTransaction();
+    foreach (['COTRTRAA5', 'COTRTRAA5-6'] as $cover) {
+        InventoryStock::consume($db, InventoryStock::candidates(['item_key'=>$cover], null), 2, 'test-cover', 'test', $cover);
+    }
+    checkInventory((int)$db->query("SELECT qty FROM product_inventory WHERE item_key='UNPUNCHED:COTRTRAA5'")->fetchColumn() === 46, 'Both cover hole patterns deduct from one physical pool');
+    $db->rollBack();
+    $db->exec("DELETE FROM product_inventory WHERE item_key='UNPUNCHED:COTRTRAA5'");
     foreach (['TESTA5'=>2, 'TESTA5H6'=>1, $raw=>4, 'TESTB5'=>9] as $key=>$qty) $put->execute([$key,$qty]);
     $db->beginTransaction();
     $result = InventoryStock::consume($db, $keys, 3, 'test-six', 'test', 'A5 (6 Lubang)');

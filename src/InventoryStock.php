@@ -5,8 +5,9 @@ final class InventoryStock
 {
     public static function unpunchedKey(string $sku): string
     {
-        // Paperbell's A5H6 SKU is the six-hole version of the same A5 refill.
-        return 'UNPUNCHED:'.strtoupper(preg_replace('/A5H6$/i', 'A5', trim($sku)));
+        // Transparent covers use A5-6; printed refills use A5H6.
+        $sku = preg_replace('/^(COTRTRAA5)-6$/i', '$1', trim($sku));
+        return 'UNPUNCHED:'.strtoupper(preg_replace('/A5H6$/i', 'A5', $sku));
     }
 
     public static function isUnpunched(string $key): bool
@@ -21,6 +22,11 @@ final class InventoryStock
         ])));
         // Only a resolved mapping establishes which physical product is needed.
         if (!empty($mapping['sku_id'])) $keys[] = self::unpunchedKey((string)$mapping['sku_id']);
+        // These physical covers have no PDF mapping. Their exact item keys
+        // identify the same transparent A5 cover before either hole pattern.
+        if (preg_match('/^COTRTRAA5(?:-6)?$/i', trim((string)$line['item_key']))) {
+            $keys[] = self::unpunchedKey((string)$line['item_key']);
+        }
         $unique = [];
         foreach ($keys as $key) $unique[mb_strtolower(preg_replace('/\s+/', '', $key))] = $key;
         return array_values($unique);
