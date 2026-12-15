@@ -102,11 +102,40 @@ New Shopee model identities are explicitly linked to the local Mix mapping;
 shared parent SKUs are never assigned to Mix.
 
 The tool verifies the returned SKU set and preservation of existing IDs.
+For TikTok edits under audit, it retrieves the latest review version with
+`return_under_review_version=true`, both before planning a retry and when
+verifying the new SKU set. `verified_under_review` confirms the submitted
+version, while the active product may still show its previous approved
+version. This prevents an already submitted Mix from being added again.
 Accepted edits that have not appeared after the bounded verification loop
 are recorded as `accepted_pending`; inspect the marketplace audit status
 before retrying an uncertain write. Rerunning after a confirmed success
 adds nothing. Missing listings require separate handling; the tool does not
 create new parent products or replace a partial legacy catalog.
+
+### Shopee Matcha variant limit
+
+Shopee rejects expanding Matcha from 96 to 120 variants because its product
+limit is 100. `tools/publish-matcha-mix-listing.php` handles that product as
+a dedicated Matcha Mix listing with all 24 design/size combinations. It
+copies the original listing's category, attributes, shipping configuration,
+images, weight and dimensions, and explains the four sets of five sheets in
+the new title and description. The original 96 variants remain in place.
+
+```powershell
+C:\xampp\php\php.exe tools/publish-matcha-mix-listing.php --stock=1000
+C:\xampp\php\php.exe tools/publish-matcha-mix-listing.php --stock=1000 --apply
+```
+
+The new listing starts unlisted with zero default-product stock. The tool
+initializes the 24 Mix models with the requested stock, verifies their SKUs,
+registers each Shopee model identity with Paperbell, then lists the product.
+Durable state at `storage/bundles/looseleaf-mix/shopee-matcha-mix-listing.json`
+and a file lock prevent duplicate listings on retries. If a create request
+has an uncertain result, inspect the catalog before clearing its intent
+record. Existing state always resumes the same product ID. Initial Shopee
+catalog responses may briefly omit model SKUs or show stock zero; verify
+the refreshed catalog before reporting final availability.
 
 ## Validation
 

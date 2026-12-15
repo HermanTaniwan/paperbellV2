@@ -35,7 +35,13 @@ foreach(['shopee','tiktok'] as $platform){
                     $item=$client->request('shopee','GET','/api/v2/product/get_item_base_info',['item_id_list'=>(string)$id])['response']['item_list'][0]??[];
                     $models=$client->request('shopee','GET','/api/v2/product/get_model_list',['item_id'=>(int)$id])['response']??[];
                     $current=['item'=>$item,'models'=>$models];
-                }else{$data=$client->request('tiktok','GET','/product/202309/products/'.$id)['data']??[];$current=$data['product']??$data;}
+                }else{
+                    $data=$client->request('tiktok','GET','/product/202309/products/'.$id)['data']??[];$current=$data['product']??$data;
+                    if(($current['audit']['status']??'')==='AUDITING'){
+                        $data=$client->request('tiktok','GET','/product/202309/products/'.$id,['return_under_review_version'=>'true'])['data']??[];
+                        $current=$data['product']??$data;
+                    }
+                }
             }
             $plan=$platform==='shopee'?MarketplaceMixPlan::shopee($code,$current,$mappings,$stock):MarketplaceMixPlan::tiktok($code,$current,$mappings,$stock);
             $save($label.'-before.json',$current);$save($label.'-plan.json',$plan);
@@ -52,13 +58,19 @@ foreach(['shopee','tiktok'] as $platform){
                     if($plan['tier_update']!==null)$save($label.'-tier-response.json',$client->request('shopee','POST','/api/v2/product/update_tier_variation',[],$plan['tier_update']));
                     if($plan['add'])$save($label.'-add-response.json',$client->request('shopee','POST','/api/v2/product/add_model',[],['item_id'=>(int)$id,'model_list'=>$plan['add']]));
                 }elseif($plan['add'])$save($label.'-edit-response.json',$client->request('tiktok','POST','/product/202509/products/'.$id.'/partial_edit',[],$plan['body']));
-                $missing=[];$confirmed=[];$after=[];
+                $missing=[];$confirmed=[];$after=[];$underReview=false;
                 for($attempt=0;$attempt<4;$attempt++){
                     if($platform==='shopee'){
                         $after=$client->request('shopee','GET','/api/v2/product/get_model_list',['item_id'=>(int)$id])['response']??[];$rows=$after['model']??[];
                         $afterIds=array_column($rows,'model_id');$expected=array_keys($plan['expected']);$keyField='model_sku';
                     }else{
                         $data=$client->request('tiktok','GET','/product/202309/products/'.$id)['data']??[];$after=$data['product']??$data;$rows=$after['skus']??[];
+                        $liveKeys=array_column($rows,'seller_sku');
+                        if(array_diff($plan['expected'],$liveKeys)){
+                            $data=$client->request('tiktok','GET','/product/202309/products/'.$id,['return_under_review_version'=>'true'])['data']??[];
+                            $review=$data['product']??$data;
+                            if(!array_diff($plan['expected'],array_column($review['skus']??[],'seller_sku'))){$after=$review;$rows=$after['skus'];$underReview=true;}
+                        }
                         $afterIds=array_column($rows,'id');$expected=$plan['expected'];$keyField='seller_sku';
                     }
                     if(array_diff(array_map('strval',$plan['existing_ids']),array_map('strval',$afterIds)))throw new RuntimeException('Verifikasi gagal: ID varian lama tidak lengkap');
@@ -68,7 +80,7 @@ foreach(['shopee','tiktok'] as $platform){
                     if($attempt<3)sleep(2);
                 }
                 $save($label.'-after.json',$after);
-                $result['missing']=$missing;$result['status']=$missing?'accepted_pending':'verified';
+                $result['missing']=$missing;$result['status']=$missing?'accepted_pending':($underReview?'verified_under_review':'verified');
                 $result['total_after']=count($rows);
                 if($platform==='shopee'){
                     $db->beginTransaction();
