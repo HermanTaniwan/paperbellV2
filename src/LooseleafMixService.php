@@ -80,7 +80,7 @@ final class LooseleafMixService
     {
         $components=[];$fingerprints=[];$sourceHashes=[];
         foreach($entry['components'] as $component){
-            $component['file_path']=$this->resolver->resolve($component['file_path']);
+            $component['file_path']=$this->sourcePath($component['file_path']);
             if(!is_file($component['file_path']))throw new RuntimeException('PDF sumber tidak ditemukan: '.$component['sku_id']);
             $sourceKey=str_replace('\\','/',$component['file_path']);
             $hash=$sourceHashes[$sourceKey]??hash_file('sha256',$component['file_path']);
@@ -121,5 +121,20 @@ final class LooseleafMixService
             if($temporary!==null&&is_file($temporary))unlink($temporary);
             flock($lock,LOCK_UN);fclose($lock);
         }
+    }
+
+    private function sourcePath(string $path): string
+    {
+        $path=$this->resolver->resolve($path);
+        if(is_file($path))return $path;
+        // Legacy Drive filenames sometimes have a space immediately before .pdf.
+        // Accept only one exact match after removing that whitespace.
+        $normalized=str_replace('\\','/',$path);$directory=dirname($normalized);
+        $names=@scandir($directory);
+        if(!is_array($names))return $path;
+        $clean=static fn(string $name):string=>preg_replace('/\s+(?=\.pdf$)/i','',$name)??$name;
+        $expected=$clean(basename($normalized));$matches=[];
+        foreach($names as $name)if(strcasecmp($clean($name),$expected)===0&&is_file($directory.'/'.$name))$matches[]=$directory.'/'.$name;
+        return count($matches)===1?$matches[0]:$path;
     }
 }

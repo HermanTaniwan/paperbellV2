@@ -75,6 +75,16 @@ try{
     mixCheck((int)$db->query('SELECT COUNT(*) FROM print_jobs')->fetchColumn()===1,'Repeated clicks must not duplicate active jobs');
     $mtime=filemtime($mapping['file_path']);$cached=$service->prepare($mapping);
     mixCheck($cached['file_path']===$mapping['file_path']&&filemtime($cached['file_path'])===$mtime,'Unchanged sources must reuse the cached PDF');
+    $spacedSource=$directory.'/source .pdf';rename($source,$spacedSource);
+    try{
+        mixCheck($service->prepare($mapping)['file_path']===$mapping['file_path'],'A unique legacy filename with space before .pdf must resolve');
+        $ambiguousSource=$directory.'/source  .pdf';copy($spacedSource,$ambiguousSource);
+        try{
+            try{$service->prepare($mapping);throw new LogicException('Ambiguous filename accepted');}
+            catch(RuntimeException $error){mixCheck(str_contains($error->getMessage(),'PDF sumber tidak ditemukan'),'Ambiguous filenames must block printing');}
+        }finally{unlink($ambiguousSource);}
+    }
+    finally{rename($spacedSource,$source);}
     $makeFixture(10);
     $changed=$service->prepare($mapping);$created[]=$changed['file_path'];
     mixCheck($changed['file_path']!==$mapping['file_path']&&is_file($mapping['file_path']),'Source changes must rebuild without replacing queued PDFs');

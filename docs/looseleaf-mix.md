@@ -38,6 +38,10 @@ A5H20 and B5; hole options remain distinct. Every component must already map
 exactly one front/back pair. Mix uses five copies of that pair regardless of
 the ordinary variant's pack size.
 
+A legacy filename containing whitespace immediately before `.pdf` is accepted
+only when exactly one matching file exists in the source directory. This
+does not rename files or alter the original source mappings.
+
 ## Cache and source changes
 
 Explicit PDF-open, order preview and print actions validate Mix sources and
