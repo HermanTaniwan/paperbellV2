@@ -1,0 +1,22 @@
+# Shopee product boost
+
+Windows task `Paperbell Shopee Product Boost` executes every four hours under
+the current Windows account, including when logged out. The computer must be on.
+Missed runs execute when available, without overlapping jobs.
+
+Each run reads all NORMAL Shopee listings, filters for positive available stock,
+and chooses one listing uniformly at random. Boost applies to the product, not
+an individual variation. Shopee cooldown/slot restrictions remain authoritative;
+rejections are logged as failures, without automatic retries or paid ads.
+
+Preview: `C:\xampp\php\php.exe tools/boost-shopee-products.php`
+
+Execute: `C:\xampp\php\php.exe tools/boost-shopee-products.php --send`
+
+Install: `powershell -File tools/install-shopee-boost-task.ps1`
+
+Logs: `storage/shopee-boost/runs.jsonl`. Concurrent CLI runs are locked.
+Disable with `Disable-ScheduledTask -TaskName 'Paperbell Shopee Product Boost'`.
+
+The task uses the existing Shopee OAuth connection. A boost is successful only
+when Shopee includes the selected item in `response.success_list.item_id_list`.
