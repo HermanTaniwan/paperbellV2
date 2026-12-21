@@ -12,5 +12,5 @@ $action = New-ScheduledTaskAction -Execute $php -Argument $arguments -WorkingDir
 $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(5) -RepetitionInterval (New-TimeSpan -Hours 4)
 $principal = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType S4U -RunLevel Limited
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 30)
-Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Description 'Boost one random live in-stock Shopee product every four hours. Logs: storage/shopee-boost/runs.jsonl.' -Force | Out-Null
+Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Description 'Boost four distinct random live in-stock Shopee products every four hours. Logs: storage/shopee-boost/runs.jsonl.' -Force | Out-Null
 Get-ScheduledTaskInfo -TaskName $name | Select-Object NextRunTime, LastTaskResult

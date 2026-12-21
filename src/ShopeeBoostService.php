@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-/** Boosts one randomly selected, live, in-stock Shopee listing. */
+/** Boosts up to four distinct randomly selected, live, in-stock Shopee listings. */
 final class ShopeeBoostService
 {
     public function __construct(private Closure $request) {}
@@ -37,12 +37,18 @@ final class ShopeeBoostService
         }
         if (!$eligible) return ['status'=>'skipped', 'reason'=>'No live in-stock products.'];
         $items = array_values($eligible);
-        $selected = $items[random_int(0, count($items)-1)];
-        if (!$send) return ['status'=>'preview', 'eligible'=>count($items), 'selected'=>$selected];
-        $data = ($this->request)('POST', '/api/v2/product/boost_item', [], ['item_id_list'=>[$selected['item_id']]]);
+        $selected = [];
+        while ($items && count($selected) < 4) {
+            $index = random_int(0, count($items)-1);
+            $selected[] = $items[$index];
+            array_splice($items, $index, 1);
+        }
+        if (!$send) return ['status'=>'preview', 'eligible'=>count($eligible), 'selected'=>$selected];
+        $selectedIds = array_column($selected, 'item_id');
+        $data = ($this->request)('POST', '/api/v2/product/boost_item', [], ['item_id_list'=>$selectedIds]);
         $success = $data['response']['success_list']['item_id_list'] ?? [];
-        if (!in_array($selected['item_id'], array_map('intval', $success), true)) {
-            return ['status'=>'failed', 'selected'=>$selected, 'failures'=>$data['response']['failure_list'] ?? [], 'reason'=>'Shopee did not confirm boost.'];
+        if (array_diff($selectedIds, array_map('intval', $success))) {
+            return ['status'=>'failed', 'selected'=>$selected, 'boosted_item_ids'=>$success, 'failures'=>$data['response']['failure_list'] ?? [], 'reason'=>'Shopee did not confirm all boosts.'];
         }
         return ['status'=>'boosted', 'selected'=>$selected];
     }
