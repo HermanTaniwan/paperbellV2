@@ -531,6 +531,8 @@ do {
     $printPrinter = null;
     $processingStartedAt = 0.0;
     $timings = ['prepare' => 0, 'driver' => 0, 'sumatra' => 0, 'correlate' => 0];
+    $deviceLockOwner = null;
+    $hasDeviceLock = false;
     try {
         $heartbeat = $db->prepare("INSERT INTO app_meta(meta_key,meta_value) VALUES('print_worker_heartbeat',?) ON DUPLICATE KEY UPDATE meta_value=VALUES(meta_value)");
         $heartbeat->execute([(string)time()]);
@@ -538,8 +540,11 @@ do {
             $groupHeartbeat=$db->prepare("INSERT INTO app_meta(meta_key,meta_value) VALUES(?,?) ON DUPLICATE KEY UPDATE meta_value=VALUES(meta_value)");
             $groupHeartbeat->execute(['print_worker_heartbeat_'.$printerGroup,(string)time()]);
         }
-        $deviceLock=$db->prepare('SELECT GET_LOCK(?,0)');$deviceLock->execute([PersonalManualPrint::lockName()]);
-        $hasDeviceLock=(int)$deviceLock->fetchColumn()===1;
+        if(PersonalManualPrint::workerUsesDeviceLock($printerGroup)){
+            $deviceLock=$db->prepare('SELECT GET_LOCK(?,0)');$deviceLock->execute([PersonalManualPrint::lockName()]);
+            $hasDeviceLock=(int)$deviceLock->fetchColumn()===1;
+            if($hasDeviceLock)$deviceLockOwner=$db;
+        }
         $db->beginTransaction();
         $scope=printerGroupSql($printerGroup);
         $manualScope=PersonalManualPrint::workerFilter($hasDeviceLock);
@@ -557,7 +562,7 @@ do {
                 foreach($gateMessages as $id=>$message)$waiting->execute([$message,$id,$message]);
             }
             $db->commit();
-            if($hasDeviceLock){$db->prepare('SELECT RELEASE_LOCK(?)')->execute([PersonalManualPrint::lockName()]);$hasDeviceLock=false;}
+            if($hasDeviceLock){PersonalManualPrint::releaseDeviceLock($deviceLockOwner);$hasDeviceLock=false;}
             if ($once) break;
             usleep(1000000);
             continue;
@@ -565,7 +570,7 @@ do {
         $claim = $db->prepare("UPDATE print_jobs SET status='processing',message='Menyiapkan dokumen',started_at=?,attempts=attempts+1 WHERE id=? AND status='queued'");
         $claim->execute([time(), $job['id']]);
         $db->commit();
-        if($hasDeviceLock){$db->prepare('SELECT RELEASE_LOCK(?)')->execute([PersonalManualPrint::lockName()]);$hasDeviceLock=false;}
+        if($hasDeviceLock){PersonalManualPrint::releaseDeviceLock($deviceLockOwner);$hasDeviceLock=false;}
         $processingStartedAt = microtime(true);
         CourierPrintPolicy::assertJobAllowed($db,$job);
 
@@ -673,7 +678,9 @@ do {
         }
         logLine('ERROR: ' . $e->getMessage());
     } finally {
-        if(!empty($hasDeviceLock)){try{$db->prepare('SELECT RELEASE_LOCK(?)')->execute([PersonalManualPrint::lockName()]);}catch(Throwable){}$hasDeviceLock=false;}
+        // The catch block may have replaced $db after a deadlock. Always release
+        // on the original connection; statements can otherwise keep it alive.
+        if($deviceLockOwner!==null){try{PersonalManualPrint::releaseDeviceLock($deviceLockOwner);}catch(Throwable $releaseError){logLine('Kunci Personal tidak dapat dilepas: '.$releaseError->getMessage());}$hasDeviceLock=false;}
         if ($temporaryLabelPrintTicket !== null && is_array($job) && isset($job['printer'])) {
             try {
                 restoreLabelPrintTicket((string)$job['printer'], $temporaryLabelPrintTicket);

@@ -30,6 +30,22 @@ final class PersonalManualPrint
 
     public static function lockName(): string { return 'paperbell:personal-manual:5390'; }
 
+    public static function workerUsesDeviceLock(string $group): bool
+    {
+        return in_array($group, ['all','wf5390'], true);
+    }
+
+    /** Advisory locks belong to the connection, even after a transaction rollback. */
+    public static function releaseDeviceLock(?PDO &$owner, ?string $name = null): bool
+    {
+        if ($owner === null) return false;
+        $connection = $owner;
+        $owner = null;
+        $release = $connection->prepare('SELECT RELEASE_LOCK(?)');
+        $release->execute([$name ?? self::lockName()]);
+        return (int)$release->fetchColumn() === 1;
+    }
+
     public function __construct(private PDO $db)
     {
         $db->exec("CREATE TABLE IF NOT EXISTS personal_manual_sessions (

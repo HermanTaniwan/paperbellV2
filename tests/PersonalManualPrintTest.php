@@ -17,7 +17,36 @@ foreach(['even'=>range(2,60,2),'odd'=>range(1,59,2)] as $phase=>$pages){
 }
 rejectManual(fn()=>PersonalManualPrint::settings('all',1));
 rejectManual(fn()=>PersonalManualPrint::settings('even',0));
+checkManual(PersonalManualPrint::workerUsesDeviceLock('wf5390'),'WF-C5390 must serialize session creation and claims.');
+checkManual(PersonalManualPrint::workerUsesDeviceLock('all'),'Legacy worker must honor the reservation.');
+foreach(['wf5790','brother','l3210','other'] as $group){
+    checkManual(!PersonalManualPrint::workerUsesDeviceLock($group),'Other printer group tried to own the WF-C5390 lock.');
+}
 $config=require __DIR__.'/../config.php';$db=Database::mysql($config['mysql']);
+// Reproduce a database reconnect while a PDOStatement retains the old connection.
+// This uses a separate diagnostic lock and never touches the running worker's lock.
+$connect=static function()use($config):PDO{
+    $c=$config['mysql'];
+    return new PDO(sprintf('mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4',$c['host'],$c['port'],$c['database']),$c['username'],$c['password'],[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false]);
+};
+$lockName='paperbell:personal-lock-test:'.bin2hex(random_bytes(6));
+$workerConnection=$connect();$retained=$workerConnection->prepare('SELECT GET_LOCK(?,0)');$retained->execute([$lockName]);
+checkManual((int)$retained->fetchColumn()===1,'Could not acquire diagnostic lock.');
+$owner=$workerConnection;$ownerId=(int)$workerConnection->query('SELECT CONNECTION_ID()')->fetchColumn();
+$workerConnection=$connect();
+$probe=$workerConnection->prepare('SELECT IS_USED_LOCK(?)');$probe->execute([$lockName]);
+checkManual((int)$probe->fetchColumn()===$ownerId,'Regression fixture did not retain the original owner.');
+try {
+    checkManual(PersonalManualPrint::releaseDeviceLock($owner,$lockName),'Reconnect released the replacement connection instead of the actual owner.');
+    checkManual($owner===null,'Original owner reference was not cleared.');
+    $probe->execute([$lockName]);checkManual($probe->fetchColumn()===null,'Diagnostic advisory lock leaked.');
+    $claim=$workerConnection->prepare('SELECT GET_LOCK(?,0)');$claim->execute([$lockName]);
+    checkManual((int)$claim->fetchColumn()===1,'Next session could not acquire the released lock.');
+} finally {
+    $retained=null;
+    $workerConnection->prepare('SELECT RELEASE_LOCK(?)')->execute([$lockName]);
+    $workerConnection=null;
+}
 // Connection-local tables isolate the tests from runtime jobs, sessions and orders.
 new PersonalManualPrint($db);
 foreach(['personal_manual_sessions','print_jobs'] as $table){
@@ -72,7 +101,7 @@ try {
     $settings=$db->query('SELECT print_settings FROM print_jobs WHERE id='.(int)$session['odd_job_id'])->fetchColumn();
     checkManual(str_starts_with($settings,'1,3,5,7,')&&str_contains($settings,',2x,'),'Phase 2 changed page order or copy count.');
     $service->action($real['session_id'],'cancel',$realEnqueue);
-    echo "Personal manual: phase ordering, printer isolation, persistent pause, duplicate continuation, final marking and cancellation passed.\n";
+    echo "Personal manual: reconnect lock release, worker isolation, phase ordering, persistent pause, duplicate continuation, final marking and cancellation passed.\n";
 } finally {
     foreach(['orders','order_process','print_jobs','personal_manual_sessions'] as $table)$db->exec('DROP TEMPORARY TABLE '.$table);
 }

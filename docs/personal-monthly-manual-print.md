@@ -52,9 +52,15 @@ Without `--apply`, the command previews the mapping. It checks the hashes of
 both PDFs, backs up any existing mapping and refuses to replace a different
 runtime PDF. The active Windows installation needs only its `wf5390` worker
 restarted when worker code changes, after confirming no job is processing.
+Only the `wf5390` (or legacy `all`) worker takes the device advisory lock.
+Its owner connection is retained explicitly until release, including when a
+database deadlock causes the main worker connection to be replaced. Idle
+workers must not retain this lock; activity on other printer groups cannot
+block a Personal session.
 
 Validation: `php tests/PersonalManualPrintTest.php` exercises phase order,
 reservation, refresh state, continuation idempotency, completion, cancellation
-and the real PrintService duplicate protection using connection-local
+the real PrintService duplicate protection and lock release after a database
+reconnect while a statement retains the old connection, using connection-local
 temporary tables. The native helper supports `-Paper Personal -ValidateOnly`
 for a driver check that submits no print job.
