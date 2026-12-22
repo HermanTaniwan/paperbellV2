@@ -7,7 +7,10 @@ Missed runs execute when available, without overlapping jobs.
 Each run reads all NORMAL Shopee listings, filters for positive available stock,
 and chooses four distinct listings uniformly at random (or all eligible listings
 if fewer than four are available). Boost applies to the product, not
-an individual variation. Shopee cooldown/slot restrictions remain authoritative;
+an individual variation. For listings with variations, available stock is read
+from `get_model_list`; a listing is eligible when at least one variation has
+positive available stock, even when parent stock is absent.
+Shopee cooldown/slot restrictions remain authoritative;
 rejections are logged as failures, without automatic retries or paid ads.
 
 Previously confirmed boosted item IDs are excluded from the initial selection,

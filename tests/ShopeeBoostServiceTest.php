@@ -69,4 +69,38 @@ foreach (['Loose Leaf A5', 'Loose-leaf A6', 'Looseleaf', 'Monthly Planner'] as $
 foreach (['Stiker Planner', 'Sticker Loose Leaf', 'Ring Binder', 'Cover', 'RING BINDER BULAT 25MM (6 Pcs) - Ring Buka Tutup Silver untuk Planner 6 Lubang Scrapbook'] as $name) {
     if (ShopeeBoostService::isFallback(['name'=>$name])) throw new RuntimeException('Invalid fallback group: '.$name);
 }
+$variantCalls = []; $variantWrites = 0; $invalidVariants = false;
+$variants = new ShopeeBoostService(static function($method, $path, $query, $body) use (&$variantCalls, &$variantWrites, &$invalidVariants): array {
+    if (str_ends_with($path, '/get_item_list')) return ['response'=>['item'=>array_map(fn($id)=>['item_id'=>$id], range(1, 6)), 'has_next_page'=>false]];
+    if (str_ends_with($path, '/get_item_base_info')) return ['response'=>['item_list'=>array_map(fn($id)=>[
+        'item_id'=>$id, 'item_name'=>'Loose Leaf '.$id, 'item_status'=>'NORMAL', 'has_model'=>true,
+        // A stale positive parent total must not override sold-out variations.
+        'stock_info_v2'=>$id === 6 ? ['summary_info'=>['total_available_stock'=>99]] : null,
+    ], range(1, 6))]];
+    if (str_ends_with($path, '/get_model_list')) {
+        $variantCalls[] = $query['item_id'];
+        if ($invalidVariants) return ['response'=>[]];
+        return ['response'=>['model'=>[
+            ['stock_info_v2'=>['summary_info'=>['total_available_stock'=>0]]],
+            ['stock_info_v2'=>['summary_info'=>['total_available_stock'=>$query['item_id'] <= 4 ? 3 : 0]]],
+        ]]];
+    }
+    $variantWrites++;
+    $ids = $body['item_id_list']; sort($ids);
+    if ($ids !== [1,2,3,4]) throw new RuntimeException('Variant selection must boost four distinct in-stock parent listings.');
+    return ['response'=>['success_list'=>['item_id_list'=>$ids]]];
+});
+$preview = $variants->run(false, ['boosted'=>array_fill_keys(range(1,6), true)]);
+$previewIds = array_column($preview['selected'], 'item_id'); sort($previewIds);
+if ($previewIds !== [1,2,3,4] || $variantCalls !== range(1,6) || $variantWrites !== 0) throw new RuntimeException('Planner fallback must include in-stock variations without sending boosts.');
+if ($variants->run(true)['status'] !== 'boosted' || $variantWrites !== 1) throw new RuntimeException('Variant boost failed.');
+$invalidVariants = true;
+try {
+    $variants->run(true);
+    throw new LogicException('Malformed variant response must stop selection.');
+} catch (RuntimeException $e) {
+    if ($e->getMessage() !== 'Invalid variant response.') throw $e;
+}
+if ($variantWrites !== 1) throw new RuntimeException('Malformed variant data must not send a boost.');
+
 echo "Shopee boost tests passed\n";

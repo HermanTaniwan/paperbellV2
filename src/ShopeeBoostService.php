@@ -61,8 +61,18 @@ final class ShopeeBoostService
             if (!is_array($data['response']['item_list'] ?? null)) throw new RuntimeException('Invalid product response.');
             foreach ($data['response']['item_list'] as $item) {
                 $id = (int)($item['item_id'] ?? 0);
+                if (!isset($ids[$id]) || ($item['item_status'] ?? '') !== 'NORMAL') continue;
                 $stock = (int)($item['stock_info_v2']['summary_info']['total_available_stock'] ?? 0);
-                if (isset($ids[$id]) && ($item['item_status'] ?? '') === 'NORMAL' && $stock > 0) {
+                if (!empty($item['has_model'])) {
+                    // Variant listings omit stock at the parent level.
+                    $models = ($this->request)('GET', '/api/v2/product/get_model_list', ['item_id'=>$id], null);
+                    if (!is_array($models['response']['model'] ?? null)) throw new RuntimeException('Invalid variant response.');
+                    $stock = 0;
+                    foreach ($models['response']['model'] as $model) {
+                        $stock += max(0, (int)($model['stock_info_v2']['summary_info']['total_available_stock'] ?? 0));
+                    }
+                }
+                if ($stock > 0) {
                     $candidate = ['item_id'=>$id, 'sku'=>(string)($item['item_sku'] ?? ''), 'name'=>(string)($item['item_name'] ?? '')];
                     if (self::isFallback($candidate)) $fallback[$id] = $candidate;
                     if (!empty($history['boosted'][$id])) continue;
