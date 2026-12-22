@@ -1,6 +1,6 @@
 param(
  [Parameter(Mandatory=$true)][string]$PrinterName,
- [ValidateSet('A4','A5','A6','B5','Letter')][string]$Paper,
+ [ValidateSet('A4','A5','A6','B5','Letter','Personal')][string]$Paper,
  [Parameter(Mandatory=$true)][string]$BackupPath,
  [ValidateSet('simplex','duplexlong','duplexshort')][string]$Duplex='simplex',
  [int]$InputBin=7,
@@ -20,7 +20,7 @@ public class EpsonPdfDevMode {
 }
 '@
 }
-$dimensions=@{A4=@(2100,2970);A5=@(1480,2100);A6=@(1050,1480);B5=@(1820,2570);Letter=@(2159,2794)}
+$dimensions=@{A4=@(2100,2970);A5=@(1480,2100);A6=@(1050,1480);B5=@(1820,2570);Letter=@(2159,2794);Personal=@(950,1710)}
 $handle=[IntPtr]::Zero; $inputBuffer=[IntPtr]::Zero; $outputBuffer=[IntPtr]::Zero; $info=[IntPtr]::Zero
 $originalRaw=$null
 try {

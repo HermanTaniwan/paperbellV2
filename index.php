@@ -175,7 +175,7 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
           <div v-if="shippingFeeAlerts" class="shipping-fee-table">
             <table><thead><tr><th>Pesanan</th><th>Estimasi</th><th>Aktual</th><th>Selisih</th><th>Sinkron terakhir</th></tr></thead>
               <tbody><tr v-for="item in shippingFeeAlerts.items" :key="item.order_sn">
-                <td><b>{{item.order_sn}}</b><small>{{item.date}} ? {{item.carrier||'Kurir tidak tersedia'}}</small></td>
+                <td><b>{{item.order_sn}}</b><small>{{item.date}} - {{item.carrier||'Kurir tidak tersedia'}}</small></td>
                 <td>{{item.currency==='IDR'?currency(item.estimated):item.currency+' '+number(item.estimated)}}</td>
                 <td>{{item.currency==='IDR'?currency(item.actual):item.currency+' '+number(item.actual)}}</td>
                 <td :class="item.actual===0?'':item.difference>0?'shipping-fee-higher':'shipping-fee-lower'">{{item.difference>0?'+':'-'}} {{item.currency==='IDR'?currency(Math.abs(item.difference)):item.currency+' '+number(Math.abs(item.difference))}}<small>{{item.actual===0?'Aktual Rp0; perlu verifikasi':item.difference>0?'Lebih mahal':'Lebih murah'}}</small></td>
@@ -621,19 +621,20 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
 <small v-if="line.printed&&line.printed_at">Dicetak {{timeText(line.printed_at)}}</small>
 <small v-if="line.printed_odd||line.printed_even">Ganjil {{line.printed_odd?'✓':'—'}} · Genap {{line.printed_even?'✓':'—'}}</small>
 </div>
-<label class="inline-printer">Printer<select v-model="line.selected_printer" :disabled="!line.print_ready||itemPrintActive(line)">
+<label class="inline-printer">Printer<select v-model="line.selected_printer" :disabled="!line.print_ready||itemPrintActive(line)||line.print_options.manual_profile">
 <option value="">Pilih printer…</option>
 <option v-for="printer in pageData.printers" :value="printer">{{printer}}</option>
 </select>
 <small v-if="!line.printer_available&&line.default_printer" class="text-warning">Default mapping tidak tersedia</small>
 </label>
 <div class="inline-item-actions">
-<button class="inline-print-button" :class="{ghost:line.printed}" :disabled="isCourierPrintBlocked(row)||!line.print_ready||!line.selected_printer||itemPrintActive(line)" @click="printItem(line)">{{line.queueing?'Mengantre…':(itemPrintActive(line)?'Dalam antrean…':(line.printed?'Cetak ulang':'Cetak item'))}}</button>
+<button class="inline-print-button" :class="{ghost:line.printed}" :disabled="isCourierPrintBlocked(row)||!line.print_ready||!line.selected_printer||itemPrintActive(line)" @click="printItem(line)">{{line.queueing?'Mengantre…':(itemPrintActive(line)?'Dalam antrean…':(line.print_options.manual_profile?(manualSession(line)?'Lihat sesi manual':'Mulai cetak manual'):(line.printed?'Cetak ulang':'Cetak item')))}}</button>
 <button class="ghost mark-printed-button" :class="{revert:line.printed}" :disabled="isCancelledOrder(row)||line.marking_printed" @click="setOrderItemPrinted(line,!line.printed)">{{line.marking_printed?'Menyimpan…':(line.printed?'Belum tercetak':'Sudah dicetak')}}</button>
 <button v-if="!line.printed&&line.has_inventory" class="ghost inventory-use-button" :disabled="isCancelledOrder(row)||line.inventoryUsing" :title="'Sesuai varian: '+line.inventory_ready_qty+'; belum dilubangi: '+line.inventory_unpunched_qty" @click="useInventory(line)">{{line.inventoryUsing?'Memproses…':('Gunakan inventory ('+line.inventory_qty+')')}}</button>
 <small v-if="!line.printed&&line.inventory_unpunched_qty>0">{{line.inventory_ready_qty}} pak sesuai varian + {{line.inventory_unpunched_qty}} pak belum dilubangi (stok bersama)</small>
 </div>
-<details class="advanced-print inline-advanced">
+<p v-if="line.print_options.manual_profile"><b>Manual 2 fase - Personal 95 x 171 mm - tray atas</b><br>Genap menaik, flip seluruh tumpukan kiri-kanan, lalu ganjil menaik.<br><button v-if="manualSession(line)" class="ghost" @click="openQueuePanel">Lanjutkan sesi di Printer Job</button></p>
+<details v-if="!line.print_options.manual_profile" class="advanced-print inline-advanced">
 <summary>Pengaturan cetak item</summary>
 <div class="print-options-grid">
 <label>Halaman dari<input type="number" min="1" v-model.number="line.print_options.page_from" :disabled="itemPrintActive(line)">
@@ -1092,13 +1093,14 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
 <div v-if="mappingPdfPicker.selected" class="mapping-pdf-selection">
 <div><b>{{mappingPdfPicker.selected.file_name}}</b><small>{{mappingPdfPicker.selected.sku_id}} · {{mappingPdfPicker.selected.variation_name||mappingPdfPicker.selected.product_name}}</small></div>
 <div class="mapping-pdf-settings">
-<select v-model="mappingPdfPicker.printer"><option value="">Pilih printer…</option><option v-for="p in manualData.printers" :value="p">{{p}}</option></select>
-<select v-model="mappingPdfPicker.settings.paper"><option value="DEFAULT">Default</option><option>A4</option><option>A5</option><option value="B5">B5 JIS</option></select>
-<select v-model="mappingPdfPicker.settings.duplex"><option value="simplex">Simplex</option><option value="duplexlong">Duplex panjang</option><option value="duplexshort">Duplex pendek</option></select>
+<select v-model="mappingPdfPicker.printer" :disabled="mappingPdfPicker.settings.manual_profile"><option value="">Pilih printer…</option><option v-for="p in manualData.printers" :value="p">{{p}}</option></select>
+<select v-if="!mappingPdfPicker.settings.manual_profile" v-model="mappingPdfPicker.settings.paper"><option value="DEFAULT">Default</option><option>A4</option><option>A5</option><option value="B5">B5 JIS</option></select>
+<select v-if="!mappingPdfPicker.settings.manual_profile" v-model="mappingPdfPicker.settings.duplex"><option value="simplex">Simplex</option><option value="duplexlong">Duplex panjang</option><option value="duplexshort">Duplex pendek</option></select>
 <input title="Jumlah salinan" type="number" min="1" max="99" v-model.number="mappingPdfPicker.settings.copies">
 <button :disabled="mappingPdfPicker.printing" @click="printMappingPdf">{{mappingPdfPicker.printing?'Mengantre…':'Cetak mapping'}}</button>
 </div>
-<details class="manual-advanced"><summary>Pengaturan halaman</summary><div><label>Dari<input type="number" min="1" v-model.number="mappingPdfPicker.settings.page_from"></label><label>Sampai<input type="number" min="0" v-model.number="mappingPdfPicker.settings.page_to"><small>0 = akhir PDF</small></label><label>Pilihan<select v-model="mappingPdfPicker.settings.parity" @change="mappingPdfPicker.settings.parity!=='all'&&(mappingPdfPicker.settings.duplex='simplex')"><option value="all">Semua halaman</option><option value="odd">Ganjil</option><option value="even">Genap</option></select></label></div></details>
+<p v-if="mappingPdfPicker.settings.manual_profile">Manual 2 fase - Personal 95 x 171 mm - tray atas. Genap dulu, flip seluruh tumpukan kiri-kanan, lalu ganjil.</p>
+<details v-else class="manual-advanced"><summary>Pengaturan halaman</summary><div><label>Dari<input type="number" min="1" v-model.number="mappingPdfPicker.settings.page_from"></label><label>Sampai<input type="number" min="0" v-model.number="mappingPdfPicker.settings.page_to"><small>0 = akhir PDF</small></label><label>Pilihan<select v-model="mappingPdfPicker.settings.parity" @change="mappingPdfPicker.settings.parity!=='all'&&(mappingPdfPicker.settings.duplex='simplex')"><option value="all">Semua halaman</option><option value="odd">Ganjil</option><option value="even">Genap</option></select></label></div></details>
 </div>
 </div>
 </div>
@@ -1472,6 +1474,17 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
           </div>
 
           <p v-if="queueWidgetError" class="printer-incident-message" role="alert">{{queueWidgetError}} Status antrean belum diperbarui.</p>
+          <article v-for="s in (queueData.manualSessions||[])" :key="'manual-'+s.id" class="panel">
+            <h3>LCALPSH6 - Sesi manual #{{s.id}}</h3>
+            <p>{{manualStatus(s)}} - {{30*Number(s.copies)}} lembar - {{s.order_sn||'Cetak dari mapping'}}</p>
+            <small>WFC 5390 Custom Color - Personal 95 x 171 mm - tray atas. Job Paperbell lain untuk printer ini menunggu sampai sesi ditutup.</small>
+            <p v-if="s.status==='waiting_flip'">Tunggu semua kertas keluar. Flip seluruh tumpukan kiri-kanan seperti membuka buku, tanpa menukar atas-bawah. Masukkan ulang semua lembar dengan sisi kosong menghadap area cetak; jangan ubah urutannya.</p>
+            <p v-if="s.status==='waiting_check'">Tunggu semua kertas keluar. Periksa urutan 1-60 per pak, spread searah, halaman pertama dan terakhir kosong.</p>
+            <button v-if="s.status==='waiting_flip'&&['submitted','completed'].includes(s.even_status)" :disabled="!!queueActionKey" @click="manualSessionAction(s,'continue')">Kertas sudah dibalik - lanjut fase 2</button>
+            <button v-if="s.status==='waiting_check'&&['submitted','completed'].includes(s.odd_status)" :disabled="!!queueActionKey" @click="manualSessionAction(s,'finish')">Hasil sudah diperiksa - selesai</button>
+            <p v-if="['failed','cancelled'].includes(s.odd_job_id?s.odd_status:s.even_status)">Fase ini gagal atau dibatalkan. Periksa printer sebelum mencoba lagi melalui job terkait.</p>
+            <button class="ghost" :disabled="!!queueActionKey" @click="manualSessionAction(s,'cancel')">Batalkan sesi</button>
+          </article>
           <div v-if="queueData.printerUsage" class="usage-queue-summary" :class="{'usage-check':queueData.printerUsage.needs_check}">
             <div class="usage-queue-head"><b>WF-C5390</b><button type="button" class="link" @click="closeQueuePanel();go('printers')">Detail</button></div>
             <div v-if="queueData.printerUsage.point_limit>0" class="usage-progress"><progress :value="queueData.printerUsage.points" :max="queueData.printerUsage.point_limit" :aria-label="'Pemakaian WF-C5390 '+queueData.printerUsage.percent+' persen'"></progress><span><strong>{{queueData.printerUsage.percent.toLocaleString('id-ID')}}% terpakai</strong> &middot; {{queueData.printerUsage.points.toLocaleString('id-ID')}} / {{queueData.printerUsage.point_limit.toLocaleString('id-ID')}} poin</span></div>
@@ -1750,7 +1763,7 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
 </script>
 <script src="assets/product-traffic.js?v=3"></script>
 <script src="assets/instagram-reels.js?v=1"></script>
-<script src="assets/app.js?v=184">
+<script src="assets/app.js?v=186">
 </script>
 </body>
 </html>

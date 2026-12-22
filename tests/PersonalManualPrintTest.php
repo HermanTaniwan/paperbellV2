@@ -1,0 +1,78 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__.'/../src/PersonalManualPrint.php';
+require_once __DIR__.'/../src/Database.php';
+require_once __DIR__.'/../src/CourierPrintPolicy.php';
+require_once __DIR__.'/../src/PrintService.php';
+function checkManual(bool $condition,string $message):void { if(!$condition)throw new RuntimeException($message); }
+function rejectManual(callable $fn):void { try{$fn();}catch(RuntimeException|InvalidArgumentException){return;}throw new RuntimeException('Unexpectedly accepted invalid phase/state.'); }
+
+checkManual(PersonalManualPrint::matches(['sku_id'=>'lcalpsh6']),'SKU profile not recognized.');
+checkManual(!PersonalManualPrint::matches(['sku_id'=>'LCALPSH5']),'Unrelated SKU affected.');
+foreach(['even'=>range(2,60,2),'odd'=>range(1,59,2)] as $phase=>$pages){
+    $tokens=explode(',',PersonalManualPrint::settings($phase,1));
+    checkManual(array_map('intval',array_slice($tokens,0,30))===$pages,'Wrong phase ordering.');
+    checkManual(in_array('simplex',$tokens,true)&&in_array('bin=261',$tokens,true)&&in_array($phase,$tokens,true),'Wrong tray/duplex/parity.');
+    checkManual(!in_array('paper=A6',$tokens,true),'Personal incorrectly treated as ISO A6.');
+}
+rejectManual(fn()=>PersonalManualPrint::settings('all',1));
+rejectManual(fn()=>PersonalManualPrint::settings('even',0));
+$config=require __DIR__.'/../config.php';$db=Database::mysql($config['mysql']);
+// Connection-local tables isolate the tests from runtime jobs, sessions and orders.
+new PersonalManualPrint($db);
+foreach(['personal_manual_sessions','print_jobs'] as $table){
+    $ddl=$db->query('SHOW CREATE TABLE '.$table)->fetch(PDO::FETCH_NUM)[1];
+    $db->exec(str_replace('CREATE TABLE','CREATE TEMPORARY TABLE',$ddl));
+}
+$db->exec('CREATE TEMPORARY TABLE order_process (id BIGINT PRIMARY KEY,order_sn VARCHAR(100),printed INT DEFAULT 0,printed_odd INT DEFAULT 0,printed_even INT DEFAULT 0,printed_at BIGINT NULL)');
+$db->exec('CREATE TEMPORARY TABLE orders (order_sn VARCHAR(100) PRIMARY KEY,unprinted_lines INT,last_printed_at BIGINT NULL)');
+try {
+    $service=new PersonalManualPrint($db);
+    $enqueue=function(array $job,string $settings)use($db):int{
+        $db->prepare("INSERT INTO print_jobs(job_type,order_sn,order_process_id,file_path,printer,print_settings,copies,status,message,error,created_by,created_at) VALUES(?,?,?,?,?,?,?,'queued','','','test',?)")->execute([$job['job_type'],$job['order_sn'],$job['order_process_id'],$job['file_path'],$job['printer'],$settings,$job['copies'],time()]);return(int)$db->lastInsertId();
+    };
+    $db->exec("INSERT INTO order_process(id,order_sn) VALUES(1,'');INSERT INTO orders VALUES('',1,NULL)");
+    $job=['job_type'=>'product','order_process_id'=>1,'order_sn'=>'','file_path'=>'unused.pdf','printer'=>PersonalManualPrint::PRINTER,'copies'=>2,'created_by'=>'test'];
+    rejectManual(fn()=>$service->start(array_replace($job,['printer'=>'Wrong printer']),$enqueue));
+    $start=$service->start($job,$enqueue);$sid=$start['session_id'];$evenId=$start['id'];
+    rejectManual(fn()=>$service->start($job,$enqueue));
+    rejectManual(fn()=>$service->action($sid,'continue',$enqueue));
+    checkManual(count($service->active())===1,'Session lost on reload.');
+    checkManual(!PersonalManualPrint::allows($service->active(),['id'=>999,'printer'=>'EPSON WF-C5390 Series']),'Alias bypassed device reservation.');
+    checkManual(PersonalManualPrint::allows($service->active(),['id'=>999,'printer'=>'EPSON WF-C5790 Series']),'Other printer blocked.');
+    checkManual(PersonalManualPrint::allows($service->active(),['id'=>$evenId,'printer'=>$job['printer']]),'Own phase blocked.');
+    $gateIds=$db->query("SELECT id FROM print_jobs WHERE status='queued'".PersonalManualPrint::workerFilter(true))->fetchAll(PDO::FETCH_COLUMN);
+    checkManual(array_map('intval',$gateIds)===[$evenId],'Worker SQL blocked the current phase.');
+    checkManual(!$db->query("SELECT id FROM print_jobs WHERE status='queued'".PersonalManualPrint::workerFilter(false))->fetchAll(),'Printer lock bypassed.');
+    $db->prepare("UPDATE print_jobs SET status='submitted' WHERE id=?")->execute([$evenId]);$service->submitted($evenId);
+    checkManual($service->active()[0]['status']==='waiting_flip','Missing flip pause.');
+    $odd=$service->action($sid,'continue',$enqueue);$oddId=$odd['id']??(int)$db->query('SELECT MAX(id) FROM print_jobs')->fetchColumn();
+    $repeat=$service->action($sid,'continue',$enqueue);
+    checkManual((int)$repeat['id']===$oddId&&(int)$db->query('SELECT COUNT(*) FROM print_jobs')->fetchColumn()===2,'Double click duplicated back phase.');
+    checkManual((int)$db->query('SELECT printed FROM order_process')->fetchColumn()===0,'Item completed before inspection.');
+    rejectManual(fn()=>$service->action($sid,'finish',$enqueue));
+    $db->prepare("UPDATE print_jobs SET status='submitted' WHERE id=?")->execute([$oddId]);$service->submitted($oddId);
+    checkManual($service->active()[0]['status']==='waiting_check','Missing final inspection.');
+    $service->action($sid,'finish',$enqueue);
+    checkManual(!$service->active(),'Reservation not released.');
+    checkManual((int)$db->query('SELECT printed FROM order_process')->fetchColumn()===1,'Final confirmation did not complete item.');
+    rejectManual(fn()=>$service->action($sid,'continue',$enqueue));
+    $db->exec("UPDATE print_jobs SET status='completed' WHERE status='submitted'");
+    $next=$service->start($job,$enqueue);$service->action($next['session_id'],'cancel',$enqueue);
+    checkManual(!$service->active(),'Cancelled session retained reservation.');
+    // Exercise the real PrintService deduplication, not just the test enqueue callback.
+    $printing=(new ReflectionClass(PrintService::class))->newInstanceWithoutConstructor();
+    (new ReflectionProperty(PrintService::class,'db'))->setValue($printing,$db);
+    $realEnqueue=(new ReflectionMethod(PrintService::class,'personalEnqueue'))->invoke($printing);
+    $real=$service->start($job,$realEnqueue);
+    $db->prepare("UPDATE print_jobs SET status='submitted' WHERE id=?")->execute([$real['id']]);$service->submitted($real['id']);
+    $service->action($real['session_id'],'continue',$realEnqueue);
+    $session=$service->active()[0];
+    checkManual((int)$session['odd_job_id']!==(int)$session['even_job_id'],'Phase 2 reused the phase 1 job.');
+    $settings=$db->query('SELECT print_settings FROM print_jobs WHERE id='.(int)$session['odd_job_id'])->fetchColumn();
+    checkManual(str_starts_with($settings,'1,3,5,7,')&&str_contains($settings,',2x,'),'Phase 2 changed page order or copy count.');
+    $service->action($real['session_id'],'cancel',$realEnqueue);
+    echo "Personal manual: phase ordering, printer isolation, persistent pause, duplicate continuation, final marking and cancellation passed.\n";
+} finally {
+    foreach(['orders','order_process','print_jobs','personal_manual_sessions'] as $table)$db->exec('DROP TEMPORARY TABLE '.$table);
+}

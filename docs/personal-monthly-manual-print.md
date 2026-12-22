@@ -1,0 +1,60 @@
+# LCALPSH6 manual printing
+
+Personal Size A6 for this SKU is **95 x 171 mm**, not ISO A6. One pack
+contains 30 physical sheets. The production PDF has 60 pages: blank page 1,
+29 pairs of left/right monthly pages, and blank page 60. Keep the original
+two-page PDF as the master. Trial page numbers are absent from production.
+
+The last numbered four-sheet trial confirmed by the user used:
+
+1. Even pages ascending: `2,4,6,8`.
+2. Flip the entire stack left to right, as when opening a book. Preserve the
+   top/bottom orientation and do not rearrange individual sheets. Reinsert
+   **all** sheets with their unprinted side toward the rear tray's print side.
+3. Odd pages ascending: `1,3,5,7`.
+
+Production extends this to `2,4,...,60`, then `1,3,...,59`. The complete
+30-sheet run has not yet been physically verified. Both stages use the
+**EPSON WF-C5390 Custom Color** preset, rear/top **Paper Tray (261)**,
+custom driver size **95 x 171 mm**, original scale and **simplex**. Do not
+skip blank pages or enable automatic duplex. The intended final stack reads
+1 through 60, with the first blank side on top.
+
+## Application flow
+
+The SKU profile applies to order items, bulk order printing, mapping PDF
+printing. The generic stock action is blocked for this SKU because it assumes
+20 sheets per pack. Starting a manual session creates a persistent
+`personal_manual_sessions` row and queues only the even phase. Printer Job
+shows the session, its number of sheets and the paper flip instructions.
+The operator confirms that every sheet has exited and been reinserted before
+the odd phase can be queued. Repeated continuation requests reuse the same
+odd job. After the odd phase, the operator checks the output and finishes the
+session; only then is the order item marked printed.
+
+All Paperbell jobs targeting a WF-C5390 alias wait during the session. Other
+printers continue normally. This reservation does not control print jobs
+submitted by other Windows applications. Cancel a failed/queued session
+through Printer Job after clearing its paper; do not retry an older phase
+after continuing or closing the session. Refreshing the page preserves the
+session. Phase failures remain available through the existing job controls.
+
+The native print helper backs up and restores the user driver's settings and
+validates custom dimensions, tray and simplex before submitting. The master
+and production PDFs live under ignored runtime `storage/product-pdfs/`.
+Register verified copies without sending any print job:
+
+```powershell
+C:\xampp\php\php.exe tools\register-personal-monthly.php --ready 'C:\path\ready.pdf' --master 'C:\path\master.pdf' --apply
+```
+
+Without `--apply`, the command previews the mapping. It checks the hashes of
+both PDFs, backs up any existing mapping and refuses to replace a different
+runtime PDF. The active Windows installation needs only its `wf5390` worker
+restarted when worker code changes, after confirming no job is processing.
+
+Validation: `php tests/PersonalManualPrintTest.php` exercises phase order,
+reservation, refresh state, continuation idempotency, completion, cancellation
+and the real PrintService duplicate protection using connection-local
+temporary tables. The native helper supports `-Paper Personal -ValidateOnly`
+for a driver check that submits no print job.

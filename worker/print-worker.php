@@ -9,6 +9,7 @@ require $root . '/src/Database.php';
 require_once $root . '/src/CourierPrintPolicy.php';
 require $root . '/src/LabelPdfPreparer.php';
 require $root . '/src/HostPathResolver.php';
+require_once $root . '/src/PersonalManualPrint.php';
 $sumatra = $config['printing']['sumatra'];
 $labelPreparer = new LabelPdfPreparer($config['printing'],$root);
 $hostPathResolver = new HostPathResolver($config['paths']??[]);
@@ -479,6 +480,13 @@ function submitPdfToHost(string $sumatra,string $printer,string $printSettings,i
             if(!empty($result['restore_error']))logLine('Pengaturan printer perlu dipulihkan: '.$result['restore_error'].'; backup: '.$backup);
             return null;
         }
+        if(in_array(PersonalManualPrint::MARKER,explode(',',$printSettings),true)){
+            $settings=implode(',',array_filter(explode(',',$printSettings),static fn($token)=>$token!==PersonalManualPrint::MARKER&&$token!=='paper=PERSONAL'));
+            $result=json_decode(runProcess(['powershell.exe','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',dirname(__DIR__).'/tools/print-epson-pdf.ps1','-PrinterName',$printer,'-Paper','Personal','-BackupPath',dirname(__DIR__).'/storage/print-labels/personal-'.getmypid().'.bin','-Settings',$settings,'-PdfPath',$path,'-Sumatra',$sumatra,'-Duplex','simplex','-InputBin','261'],'Gagal mencetak fase manual Personal.'),true,512,JSON_THROW_ON_ERROR);
+            if(($result['submitted']??false)!==true)throw new RuntimeException('Fase manual belum dikirim ke printer.');
+            if(!empty($result['restore_error']))logLine('Pengaturan Personal perlu dipulihkan: '.$result['restore_error']);
+            return null;
+        }
         runProcess([$sumatra,'-print-to',$printer,'-print-settings',$printSettings,'-silent',$path],'Gagal menjalankan SumatraPDF.');
         return null;
     }
@@ -512,6 +520,7 @@ if(defined('PAPERBELL_PRINT_WORKER_FUNCTIONS_ONLY'))return;
 
 $workerLocks=acquirePrintWorkerLocks($root.'/storage/worker-locks',$printerGroup);
 $db = connectDatabase();
+$manualPrint = new PersonalManualPrint($db);
 recoverInterruptedJobs($db);
 logLine("Worker printer aktif: kelompok {$printerGroup}");
 
@@ -529,9 +538,12 @@ do {
             $groupHeartbeat=$db->prepare("INSERT INTO app_meta(meta_key,meta_value) VALUES(?,?) ON DUPLICATE KEY UPDATE meta_value=VALUES(meta_value)");
             $groupHeartbeat->execute(['print_worker_heartbeat_'.$printerGroup,(string)time()]);
         }
+        $deviceLock=$db->prepare('SELECT GET_LOCK(?,0)');$deviceLock->execute([PersonalManualPrint::lockName()]);
+        $hasDeviceLock=(int)$deviceLock->fetchColumn()===1;
         $db->beginTransaction();
         $scope=printerGroupSql($printerGroup);
-        $candidates = $db->query("SELECT * FROM print_jobs WHERE status='queued'{$scope} ORDER BY id LIMIT 25 FOR UPDATE")->fetchAll();
+        $manualScope=PersonalManualPrint::workerFilter($hasDeviceLock);
+        $candidates = $db->query("SELECT * FROM print_jobs WHERE status='queued'{$scope}{$manualScope} ORDER BY id LIMIT 25 FOR UPDATE")->fetchAll();
         $gateMessages=[];
         foreach($candidates as $candidate){
             $candidatePrinter=printPrinterForJob($candidate,(string)$candidate['print_settings']);
@@ -545,6 +557,7 @@ do {
                 foreach($gateMessages as $id=>$message)$waiting->execute([$message,$id,$message]);
             }
             $db->commit();
+            if($hasDeviceLock){$db->prepare('SELECT RELEASE_LOCK(?)')->execute([PersonalManualPrint::lockName()]);$hasDeviceLock=false;}
             if ($once) break;
             usleep(1000000);
             continue;
@@ -552,6 +565,7 @@ do {
         $claim = $db->prepare("UPDATE print_jobs SET status='processing',message='Menyiapkan dokumen',started_at=?,attempts=attempts+1 WHERE id=? AND status='queued'");
         $claim->execute([time(), $job['id']]);
         $db->commit();
+        if($hasDeviceLock){$db->prepare('SELECT RELEASE_LOCK(?)')->execute([PersonalManualPrint::lockName()]);$hasDeviceLock=false;}
         $processingStartedAt = microtime(true);
         CourierPrintPolicy::assertJobAllowed($db,$job);
 
@@ -616,7 +630,9 @@ do {
         $db->beginTransaction();
         $done = $db->prepare("UPDATE print_jobs SET status='submitted',message=?,completed_at=?,submitted_at=?,spooler_job_id=?,error='' WHERE id=? AND status='processing'");
         $submittedAt=time();$done->execute([$spoolerJobId===null?'Diserahkan ke '.$spoolerName:'Diserahkan ke '.$spoolerName.' #'.$spoolerJobId,$submittedAt,$submittedAt,$spoolerJobId,$job['id']]);
-        if ($job['job_type'] === 'product' && $job['order_process_id']) {
+        if (in_array(PersonalManualPrint::MARKER,explode(',',(string)$job['print_settings']),true)) {
+            $manualPrint->submitted((int)$job['id']);
+        } elseif ($job['job_type'] === 'product' && $job['order_process_id']) {
             $tokens = array_map('strtolower', array_map('trim', explode(',', (string)$job['print_settings'])));
             if (in_array('odd', $tokens, true)) {
                 $mark = $db->prepare('UPDATE order_process SET printed_odd=1,printed=IF(printed_even=1,1,0),printed_at=? WHERE id=?');
@@ -644,6 +660,7 @@ do {
         if ($e instanceof PDOException) {
             Database::resetMysql();
             $db = connectDatabase();
+            $manualPrint = new PersonalManualPrint($db);
         }
 
         if (is_array($job) && isset($job['id'])) {
@@ -656,6 +673,7 @@ do {
         }
         logLine('ERROR: ' . $e->getMessage());
     } finally {
+        if(!empty($hasDeviceLock)){try{$db->prepare('SELECT RELEASE_LOCK(?)')->execute([PersonalManualPrint::lockName()]);}catch(Throwable){}$hasDeviceLock=false;}
         if ($temporaryLabelPrintTicket !== null && is_array($job) && isset($job['printer'])) {
             try {
                 restoreLabelPrintTicket((string)$job['printer'], $temporaryLabelPrintTicket);

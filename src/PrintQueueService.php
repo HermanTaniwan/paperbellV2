@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__.'/CourierPrintPolicy.php';
 require_once __DIR__.'/PrinterUsageService.php';
+require_once __DIR__.'/PersonalManualPrint.php';
 
 final class PrintQueueService
 {
@@ -23,6 +24,7 @@ final class PrintQueueService
         $this->cupsProgressTest=$root.'/tools/cups-job-progress.test';
         $this->cupsPrinterStateTest=$root.'/tools/cups-printer-state.test';
         $this->ensureIncidentTable();
+        new PersonalManualPrint($this->db);
     }
 
     public function overview():array
@@ -60,6 +62,7 @@ final class PrintQueueService
         $unacknowledged=count(array_filter($incidents,fn(array $row):bool=>(int)$row['acknowledged_at']===0));
         return[
             'items'=>$jobs,
+            'manualSessions'=>(new PersonalManualPrint($this->db))->active(),
             'spooler'=>$spooler['jobs'],
             'printers'=>$spooler['printers'],
             'spoolerAvailable'=>$spooler['available'],
@@ -87,16 +90,21 @@ final class PrintQueueService
 
     public function appAction(int $id,string $action):array
     {
-        $stmt=$this->db->prepare('SELECT status,printer,spooler_job_id,job_type,order_sn FROM print_jobs WHERE id=?');$stmt->execute([$id]);$job=$stmt->fetch();$status=(string)($job['status']??'');if($status==='')throw new RuntimeException('Job cetak tidak ditemukan.');
+        $stmt=$this->db->prepare('SELECT status,printer,spooler_job_id,job_type,order_sn,print_settings FROM print_jobs WHERE id=?');$stmt->execute([$id]);$job=$stmt->fetch();$status=(string)($job['status']??'');if($status==='')throw new RuntimeException('Job cetak tidak ditemukan.');
         if($action==='cancel'){if(!in_array($status,['queued','processing'],true))throw new RuntimeException('Job ini tidak dapat dibatalkan.');$next=$status==='queued'?'cancelled':'cancel_requested';$stmt=$this->db->prepare("UPDATE print_jobs SET status=?,message='Dibatalkan pengguna',completed_at=? WHERE id=?");$stmt->execute([$next,time(),$id]);}
         elseif($action==='retry'){
+            if(str_contains((string)$job['print_settings'],PersonalManualPrint::MARKER)){
+                $session=(new PersonalManualPrint($this->db))->active();$valid=false;
+                foreach($session as $s)if((int)($s['odd_job_id']?:$s['even_job_id'])===$id)$valid=true;
+                if(!$valid)throw new RuntimeException('Fase sesi ini sudah ditutup atau dilanjutkan. Jangan cetak ulang fase lama.');
+            }
             CourierPrintPolicy::assertJobAllowed($this->db,$job);
             if(!in_array($status,['failed','cancelled','cancel_requested','submitted'],true))throw new RuntimeException('Hanya job gagal, dibatalkan, atau sudah dikirim yang dapat diulang.');
             if($status==='submitted'&&(int)($job['spooler_job_id']??0)>0){$state=$this->spoolerState();foreach($state['jobs'] as $spoolerJob)if((string)($spoolerJob['printer']??'')===(string)$job['printer']&&(int)($spoolerJob['job_id']??0)===(int)$job['spooler_job_id'])throw new RuntimeException('Job lama masih ada di spooler. Batalkan job spooler terlebih dahulu agar tidak tercetak dobel.');}
             $stmt=$this->db->prepare("UPDATE print_jobs SET status='queued',message='Menunggu worker printer',error='',started_at=NULL,completed_at=NULL,submitted_at=NULL,spooler_job_id=NULL WHERE id=?");$stmt->execute([$id]);
             $resolve=$this->db->prepare("UPDATE printer_incidents SET status='resolved',active_key=NULL,resolved_at=?,healthy_count=2 WHERE print_job_id=? AND status IN ('pending','active')");$resolve->execute([time(),$id]);
         }
-        elseif($action==='delete'){if(in_array($status,['queued','processing','submitted','moving','cancel_requested'],true))throw new RuntimeException('Job aktif tidak dapat dihapus.');$stmt=$this->db->prepare('DELETE FROM print_jobs WHERE id=?');$stmt->execute([$id]);}
+        elseif($action==='delete'){if(str_contains((string)$job['print_settings'],PersonalManualPrint::MARKER))throw new RuntimeException('Riwayat fase manual dipertahankan bersama sesinya.');if(in_array($status,['queued','processing','submitted','moving','cancel_requested'],true))throw new RuntimeException('Job aktif tidak dapat dihapus.');$stmt=$this->db->prepare('DELETE FROM print_jobs WHERE id=?');$stmt->execute([$id]);}
         else throw new InvalidArgumentException('Aksi job tidak valid.');return['ok'=>true];
     }
 
@@ -109,7 +117,7 @@ final class PrintQueueService
         return['ok'=>true];
     }
 
-    public function clearCompleted():int{$stmt=$this->db->prepare("DELETE FROM print_jobs WHERE status='completed'");$stmt->execute();return$stmt->rowCount();}
+    public function clearCompleted():int{$stmt=$this->db->prepare("DELETE FROM print_jobs WHERE status='completed' AND id NOT IN (SELECT COALESCE(even_job_id,0) FROM personal_manual_sessions WHERE status NOT IN ('completed','cancelled')) AND id NOT IN (SELECT COALESCE(odd_job_id,0) FROM personal_manual_sessions WHERE status NOT IN ('completed','cancelled'))");$stmt->execute();return$stmt->rowCount();}
 
     public function spoolerAction(string $printer,int $jobId,string $action):array
     {
@@ -222,6 +230,7 @@ final class PrintQueueService
 
     public function moveSpoolerJob(string $printer,int $jobId,string $targetPrinter):array
     {
+        if((stripos($printer,'5390')!==false||stripos($targetPrinter,'5390')!==false)&&(new PersonalManualPrint($this->db))->active())throw new RuntimeException('WF-C5390 sedang dipakai sesi manual. Selesaikan sesi sebelum memindahkan job.');
         if($printer===''||$jobId<=0||$targetPrinter==='')throw new InvalidArgumentException('Printer asal, printer tujuan, dan ID spooler wajib diisi.');
         if($printer===$targetPrinter)throw new InvalidArgumentException('Pilih printer tujuan yang berbeda.');
 

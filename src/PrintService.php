@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__.'/CourierPrintPolicy.php';
 require_once __DIR__.'/InventoryStock.php';
 require_once __DIR__.'/LooseleafMixService.php';
+require_once __DIR__.'/PersonalManualPrint.php';
 
 final class PrintService
 {
@@ -184,7 +185,7 @@ final class PrintService
         // even for printed items. Print and PDF-open actions validate the file.
         $stageStartedAt=microtime(true);$printers=$this->configuredPrinters();$result=[];
         $fileCheckMs=(int)round((microtime(true)-$stageStartedAt)*1000);
-        foreach($resolved as $entry){$line=$entry['line'];$mapping=$entry['mapping'];
+        foreach($resolved as $entry){$line=$entry['line'];$mapping=$entry['mapping'];if($mapping&&PersonalManualPrint::matches($mapping))$mapping=$this->prepareMapping($mapping);
             $inventoryAmounts=InventoryStock::quantities(InventoryStock::candidates($line,$mapping),$inventory);
             $inventoryQty=$inventoryAmounts['total'];
             $requiredQty=max(1,(int)$line['qty']);
@@ -214,7 +215,7 @@ final class PrintService
     {
         CourierPrintPolicy::assertOrderAllowed($this->db,$orderSn);
         $items=$this->previewOrder($orderSn);if(!$items)throw new RuntimeException('Order tidak ditemukan.');$queued=[];$blocked=[];$installed=$this->configuredPrinters();
-        foreach($items as $item){$line=$item['line'];if((int)$line['printed']===1)continue;if(in_array(strtoupper(trim((string)$line['status'])),['CANCELLED','CANCELED'],true)){$blocked[]=['id'=>$line['id'],'reason'=>'Order dibatalkan'];continue;}if(!$item['ready']){$blocked[]=['id'=>$line['id'],'reason'=>$item['reason']];continue;}$m=$item['mapping'];$printer=trim((string)($printerOverrides[(string)$line['id']]??$item['default_printer']));if($printer===''||!in_array($printer,$installed,true)){$blocked[]=['id'=>$line['id'],'reason'=>'Printer tidak tersedia: '.($printer?:'(kosong)')];continue;}try{$requested=is_array($optionOverrides[(string)$line['id']]??null)?$optionOverrides[(string)$line['id']]:[];$options=$this->normalizePrintOptions($m,array_replace($item['print_options']??[],$requested));$m['printer']=$printer;$copies=(int)$options['copies'];$settings=$this->productSettings($m,$copies,$options);$queued[]=$this->insertJob('product',$orderSn,(int)$line['id'],$m['file_path'],$printer,$settings,$copies,$user);}catch(InvalidArgumentException $e){$blocked[]=['id'=>$line['id'],'reason'=>$e->getMessage()];}}
+        foreach($items as $item){$line=$item['line'];if((int)$line['printed']===1)continue;if(in_array(strtoupper(trim((string)$line['status'])),['CANCELLED','CANCELED'],true)){$blocked[]=['id'=>$line['id'],'reason'=>'Order dibatalkan'];continue;}if(!$item['ready']){$blocked[]=['id'=>$line['id'],'reason'=>$item['reason']];continue;}$m=$item['mapping'];$printer=trim((string)($printerOverrides[(string)$line['id']]??$item['default_printer']));if($printer===''||!in_array($printer,$installed,true)){$blocked[]=['id'=>$line['id'],'reason'=>'Printer tidak tersedia: '.($printer?:'(kosong)')];continue;}try{if(PersonalManualPrint::matches($m)){$manual=$this->queueOrderItem($orderSn,(int)$line['id'],$printer,$user);$queued[]=$manual['id'];continue;}$requested=is_array($optionOverrides[(string)$line['id']]??null)?$optionOverrides[(string)$line['id']]:[];$options=$this->normalizePrintOptions($m,array_replace($item['print_options']??[],$requested));$m['printer']=$printer;$copies=(int)$options['copies'];$settings=$this->productSettings($m,$copies,$options);$queued[]=$this->insertJob('product',$orderSn,(int)$line['id'],$m['file_path'],$printer,$settings,$copies,$user);}catch(RuntimeException|InvalidArgumentException $e){$blocked[]=['id'=>$line['id'],'reason'=>$e->getMessage()];}}
         return ['queued'=>$queued,'blocked'=>$blocked];
     }
 
@@ -229,6 +230,7 @@ final class PrintService
         $defaultPrinter=$this->resolveMappedPrinter((string)$mapping['printer']);$printer=trim($printer!==''?$printer:$defaultPrinter);
         if($printer===''||!in_array($printer,$this->configuredPrinters(),true))throw new RuntimeException('Printer tidak tersedia atau dinonaktifkan: '.($printer?:'(kosong)'));
         $mapping['printer']=$printer;$defaults=$this->normalizePrintOptions($mapping,[]);$defaults['copies']=max(1,(int)$line['qty'])*(int)$defaults['copies'];$options=$this->normalizePrintOptions($mapping,array_replace($defaults,$requestedOptions));$copies=(int)$options['copies'];
+        if (PersonalManualPrint::matches($mapping)) return $this->startPersonalManual('product',$orderSn,$lineId,(string)$mapping['file_path'],$printer,$copies,$user);
         $id=$this->insertJob('product',$orderSn,$lineId,(string)$mapping['file_path'],$printer,$this->productSettings($mapping,$copies,$options),$copies,$user);
         return ['ok'=>true,'id'=>$id,'copies'=>$copies,'printer'=>$printer,'options'=>$options];
     }
@@ -272,6 +274,7 @@ final class PrintService
         if($query!==''){$like='%'.$query.'%';$where.=' AND (sku_id LIKE ? OR parent_sku LIKE ? OR product_name LIKE ? OR variation_name LIKE ? OR search_alias LIKE ? OR file_path LIKE ?)';$params=array_fill(0,6,$like);}
         $stmt=$this->db->prepare("SELECT * FROM data_mappings WHERE {$where} ORDER BY product_name,variation_name LIMIT 100");$stmt->execute($params);$items=[];$printers=$this->configuredPrinters();
         while($mapping=$stmt->fetch()){
+            if(PersonalManualPrint::matches($mapping))$mapping=$this->prepareMapping($mapping);
             $path=$this->pathResolver->resolve((string)$mapping['file_path']);if(!is_file($path)||strtolower(pathinfo($path,PATHINFO_EXTENSION))!=='pdf')continue;
             $printer=$this->resolveMappedPrinter((string)$mapping['printer']);$options=$this->normalizePrintOptions($mapping,[]);
             $items[]=['id'=>(int)$mapping['id'],'sku_id'=>(string)$mapping['sku_id'],'parent_sku'=>(string)$mapping['parent_sku'],'product_name'=>(string)$mapping['product_name'],'variation_name'=>(string)$mapping['variation_name'],'file_name'=>basename($path),'default_printer'=>$printer,'printer_available'=>$printer!==''&&in_array($printer,$printers,true),'settings'=>$options];
@@ -284,10 +287,30 @@ final class PrintService
     {
         if(!in_array($jobType,['manual','stock'],true))throw new InvalidArgumentException('Jenis job mapping tidak valid.');
         if($mappingId<=0)throw new InvalidArgumentException('Pilih PDF dari Data Mapping terlebih dahulu.');$stmt=$this->db->prepare('SELECT * FROM data_mappings WHERE id=?');$stmt->execute([$mappingId]);$mapping=$stmt->fetch();
-        if(!$mapping)throw new RuntimeException('Data Mapping tidak ditemukan. Silakan pilih ulang setelah sinkronisasi.');$mapping=$this->prepareMapping($mapping);$file=$this->pathResolver->resolve((string)$mapping['file_path']);if(!is_file($file)||strtolower(pathinfo($file,PATHINFO_EXTENSION))!=='pdf')throw new RuntimeException('File PDF pada Data Mapping tidak ditemukan.');
+        if(!$mapping)throw new RuntimeException('Data Mapping tidak ditemukan. Silakan pilih ulang setelah sinkronisasi.');
+        if(PersonalManualPrint::matches($mapping)&&$jobType==='stock')throw new InvalidArgumentException('LCALPSH6 memakai 30 lembar dan sesi manual. Cetak melalui Order atau PDF dari Data Mapping.');
+        $mapping=$this->prepareMapping($mapping);$file=$this->pathResolver->resolve((string)$mapping['file_path']);if(!is_file($file)||strtolower(pathinfo($file,PATHINFO_EXTENSION))!=='pdf')throw new RuntimeException('File PDF pada Data Mapping tidak ditemukan.');
         $printer=trim($printer!==''?$printer:$this->resolveMappedPrinter((string)$mapping['printer']));if($printer===''||!in_array($printer,$this->configuredPrinters(),true))throw new RuntimeException('Printer tidak tersedia atau dinonaktifkan.');
-        $mapping['printer']=$printer;$options=$this->normalizePrintOptions($mapping,$input);$copies=(int)$options['copies'];$id=$this->insertJob($jobType,$reference,null,$file,$printer,$this->productSettings($mapping,$copies,$options),$copies,$user);
+        $mapping['printer']=$printer;$options=$this->normalizePrintOptions($mapping,$input);$copies=(int)$options['copies'];
+        if (PersonalManualPrint::matches($mapping)) return $this->startPersonalManual($jobType,$reference,null,$file,$printer,$copies,$user);
+        $id=$this->insertJob($jobType,$reference,null,$file,$printer,$this->productSettings($mapping,$copies,$options),$copies,$user);
         return['ok'=>true,'id'=>$id,'copies'=>$copies,'printer'=>$printer,'options'=>$options];
+    }
+
+    private function startPersonalManual(string $type,string $sn,?int $lineId,string $file,string $printer,int $copies,string $user): array
+    {
+        $session=new PersonalManualPrint($this->db);
+        return $session->start(['job_type'=>$type,'order_sn'=>$sn,'order_process_id'=>$lineId,'file_path'=>$file,'printer'=>$printer,'copies'=>$copies,'created_by'=>$user],$this->personalEnqueue());
+    }
+
+    private function personalEnqueue(): Closure
+    {
+        return fn(array $job,string $settings):int => $this->insertJob($job['job_type'],$job['order_sn'],$job['order_process_id'] !== null ? (int)$job['order_process_id'] : null,$job['file_path'],$job['printer'],$settings,(int)$job['copies'],$job['created_by']);
+    }
+
+    public function personalManualAction(int $id,string $action): array
+    {
+        return (new PersonalManualPrint($this->db))->action($id,$action,$this->personalEnqueue());
     }
 
     private function insertJob(string $type,string $sn,?int $lineId,string $file,string $printer,string $settings,int $copies,string $user): int
@@ -296,7 +319,8 @@ final class PrintService
         $lock=$this->db->prepare('SELECT GET_LOCK(?,5)');$lock->execute([$lockName]);
         if((int)$lock->fetchColumn()!==1)throw new RuntimeException('Permintaan cetak sedang diproses. Tunggu sebentar lalu muat ulang antrean.');
         try{
-            $dup=$this->db->prepare("SELECT id FROM print_jobs WHERE job_type=? AND order_sn=? AND COALESCE(order_process_id,0)=COALESCE(?,0) AND file_path=? AND status IN ('queued','processing','submitted','moving','cancel_requested') ORDER BY id DESC LIMIT 1");$dup->execute([$type,$sn,$lineId,$file]);$id=$dup->fetchColumn();if($id!==false)return(int)$id;
+            $phaseFilter=str_contains($settings,PersonalManualPrint::MARKER)?' AND print_settings=?':'';
+            $dup=$this->db->prepare("SELECT id FROM print_jobs WHERE job_type=? AND order_sn=? AND COALESCE(order_process_id,0)=COALESCE(?,0) AND file_path=?{$phaseFilter} AND status IN ('queued','processing','submitted','moving','cancel_requested') ORDER BY id DESC LIMIT 1");$dup->execute($phaseFilter!==''?[$type,$sn,$lineId,$file,$settings]:[$type,$sn,$lineId,$file]);$id=$dup->fetchColumn();if($id!==false)return(int)$id;
             $stmt=$this->db->prepare("INSERT INTO print_jobs(job_type,order_sn,order_process_id,file_path,printer,print_settings,copies,status,message,error,created_by,created_at) VALUES(?,?,?,?,?,?,?,'queued','Menunggu worker printer','',?,?)");$stmt->execute([$type,$sn,$lineId,$file,$printer,$settings,$copies,$user,time()]);return(int)$this->db->lastInsertId();
         }finally{
             $release=$this->db->prepare('SELECT RELEASE_LOCK(?)');$release->execute([$lockName]);
@@ -313,6 +337,7 @@ final class PrintService
 
     public function prepareMapping(array $mapping): array
     {
+        if(PersonalManualPrint::matches($mapping)) return array_replace($mapping,['file_path'=>dirname(__DIR__).'/storage/product-pdfs/LCALPSH6-ready.pdf','printer'=>PersonalManualPrint::PRINTER,'copies'=>1,'page_from'=>1,'page_to'=>60,'paper'=>'PERSONAL','duplex'=>'simplex']);
         if(!LooseleafMixService::isMix($mapping))return $mapping;
         $config=require dirname(__DIR__).'/config.php';
         return (new LooseleafMixService($this->db,dirname(__DIR__),$config['printing']['python'],$this->pathResolver))->prepare($mapping);
@@ -342,6 +367,7 @@ final class PrintService
 
     private function normalizePrintOptions(array $mapping,array $input): array
     {
+        if (PersonalManualPrint::matches($mapping)) return ['page_from'=>1,'page_to'=>60,'copies'=>(int)($input['copies']??$mapping['copies']??1),'parity'=>'even','duplex'=>'simplex','paper'=>'PERSONAL','manual_profile'=>true];
         $from=(int)($input['page_from']??$mapping['page_from']??1);$to=(int)($input['page_to']??$mapping['page_to']??0);$copies=(int)($input['copies']??$mapping['copies']??1);
         $parity=strtolower(trim((string)($input['parity']??'all')));$duplex=strtolower(trim((string)($input['duplex']??$this->mappingDuplex((string)($mapping['duplex']??'')))));$paper=strtoupper(trim((string)($input['paper']??$mapping['paper']??'DEFAULT')));if($paper===''||$paper==='AUTO')$paper='DEFAULT';
         if($from<1)throw new InvalidArgumentException('Halaman awal minimal 1.');if($to<0||($to>0&&$to<$from))throw new InvalidArgumentException('Halaman akhir harus kosong/0 atau tidak kurang dari halaman awal.');if($copies<1)throw new InvalidArgumentException('Copies minimal 1.');
