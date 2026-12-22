@@ -55,9 +55,18 @@ $policy = new ShopeeBoostService(static function($method, $path, $query, $body):
 for ($attempt=0; $attempt<20; $attempt++) {
     $selection = $policy->run(false, ['boosted'=>[4=>true], 'sticker_today'=>false])['selected'];
     $stickers = array_filter($selection, [ShopeeBoostService::class, 'isSticker']);
-    if (count($selection) !== 3 || count($stickers) !== 1 || in_array(4, array_column($selection, 'item_id'), true)) throw new RuntimeException('Repeat exclusion or per-batch sticker cap failed.');
+    if (count($selection) !== 4 || count($stickers) !== 1 || $selection[3]['item_id'] !== 4) throw new RuntimeException('Fallback must fill only after initial selection, with one sticker maximum.');
 }
 $selection = $policy->run(false, ['boosted'=>[4=>true], 'sticker_today'=>true])['selected'];
-if (array_column($selection, 'item_id') !== [5,6] && array_column($selection, 'item_id') !== [6,5]) throw new RuntimeException('Daily sticker quota failed.');
-if ($policy->run(false, ['boosted'=>array_fill_keys(range(1,6), true)])['status'] !== 'skipped') throw new RuntimeException('Exhausted catalog must skip, never reset.');
+$chosenIds = array_column($selection, 'item_id'); sort($chosenIds);
+if ($chosenIds !== [4,5,6]) throw new RuntimeException('Daily sticker quota or fallback uniqueness failed.');
+$selection = $policy->run(false, ['boosted'=>array_fill_keys(range(1,6), true)])['selected'];
+$chosenIds = array_column($selection, 'item_id'); sort($chosenIds);
+if ($chosenIds !== [4,5,6]) throw new RuntimeException('Exhausted catalog must use only planner fallback.');
+foreach (['Loose Leaf A5', 'Loose-leaf A6', 'Looseleaf', 'Monthly Planner'] as $name) {
+    if (!ShopeeBoostService::isFallback(['name'=>$name])) throw new RuntimeException('Missing fallback group: '.$name);
+}
+foreach (['Stiker Planner', 'Sticker Loose Leaf', 'Ring Binder', 'Cover', 'RING BINDER BULAT 25MM (6 Pcs) - Ring Buka Tutup Silver untuk Planner 6 Lubang Scrapbook'] as $name) {
+    if (ShopeeBoostService::isFallback(['name'=>$name])) throw new RuntimeException('Invalid fallback group: '.$name);
+}
 echo "Shopee boost tests passed\n";

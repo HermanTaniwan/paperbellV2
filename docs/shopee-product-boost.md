@@ -10,8 +10,12 @@ if fewer than four are available). Boost applies to the product, not
 an individual variation. Shopee cooldown/slot restrictions remain authoritative;
 rejections are logged as failures, without automatic retries or paid ads.
 
-Previously confirmed boosted item IDs are permanently excluded, using all existing
-history (including partial successes). There is no automatic rotation reset.
+Previously confirmed boosted item IDs are excluded from the initial selection,
+using all existing history (including partial successes). If fewer than four
+products are selected, fill remaining slots randomly from live, in-stock loose leaf
+or planner listings, including previously boosted listings. Names containing
+loose leaf, loose-leaf, looseleaf, or planner identify this fallback; sticker
+listings are always excluded. Each product can appear only once per batch.
 The entire sticker group gets at most one successful product slot per calendar
 day in Asia/Jakarta, and at most one sticker is selected per batch. Names containing
 the words stiker, sticker, or stickers identify this group. Fewer than four products

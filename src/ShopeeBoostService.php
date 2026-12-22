@@ -11,6 +11,14 @@ final class ShopeeBoostService
         return preg_match('/\b(stiker|sticker|stickers)\b/iu', (string)($item['name'] ?? '')) === 1;
     }
 
+    public static function isFallback(array $item): bool
+    {
+        // Accessories mentioning "untuk Planner" are not planner products.
+        $productName = preg_split('/\b(untuk|for)\b/iu', (string)($item['name'] ?? ''), 2)[0];
+        return !self::isSticker($item)
+            && preg_match('/\b(loose[\s-]*leaf|planner)\b/iu', $productName) === 1;
+    }
+
     /** Import confirmed successes, including the older single-product log format. */
     public static function history(array $runs, string $today): array
     {
@@ -47,21 +55,22 @@ final class ShopeeBoostService
             if ($next <= $offset) throw new RuntimeException('Catalog pagination did not advance.');
             $offset = $next;
         }
-        $eligible = [];
+        $eligible = []; $fallback = [];
         foreach (array_chunk(array_values($ids), 50) as $batch) {
             $data = ($this->request)('GET', '/api/v2/product/get_item_base_info', ['item_id_list'=>implode(',', $batch)], null);
             if (!is_array($data['response']['item_list'] ?? null)) throw new RuntimeException('Invalid product response.');
             foreach ($data['response']['item_list'] as $item) {
                 $id = (int)($item['item_id'] ?? 0);
                 $stock = (int)($item['stock_info_v2']['summary_info']['total_available_stock'] ?? 0);
-                if (isset($ids[$id]) && empty($history['boosted'][$id]) && ($item['item_status'] ?? '') === 'NORMAL' && $stock > 0) {
+                if (isset($ids[$id]) && ($item['item_status'] ?? '') === 'NORMAL' && $stock > 0) {
                     $candidate = ['item_id'=>$id, 'sku'=>(string)($item['item_sku'] ?? ''), 'name'=>(string)($item['item_name'] ?? '')];
+                    if (self::isFallback($candidate)) $fallback[$id] = $candidate;
+                    if (!empty($history['boosted'][$id])) continue;
                     if (!empty($history['sticker_today']) && self::isSticker($candidate)) continue;
                     $eligible[$id] = $candidate;
                 }
             }
         }
-        if (!$eligible) return ['status'=>'skipped', 'reason'=>'No unboosted live in-stock products within the daily sticker limit.'];
         $items = array_values($eligible);
         $selected = [];
         while ($items && count($selected) < 4) {
@@ -71,6 +80,14 @@ final class ShopeeBoostService
             array_splice($items, $index, 1);
             if ($sticker) $items = array_values(array_filter($items, fn(array $item): bool => !self::isSticker($item)));
         }
+        foreach ($selected as $item) unset($fallback[$item['item_id']]);
+        $fallback = array_values($fallback);
+        while ($fallback && count($selected) < 4) {
+            $index = random_int(0, count($fallback)-1);
+            $selected[] = $fallback[$index];
+            array_splice($fallback, $index, 1);
+        }
+        if (!$selected) return ['status'=>'skipped', 'reason'=>'No eligible products or live in-stock loose leaf/planner fallback.'];
         if (!$send) return ['status'=>'preview', 'eligible'=>count($eligible), 'selected'=>$selected];
         $selectedIds = array_column($selected, 'item_id');
         $data = ($this->request)('POST', '/api/v2/product/boost_item', [], ['item_id_list'=>$selectedIds]);
