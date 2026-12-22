@@ -10,6 +10,15 @@ if fewer than four are available). Boost applies to the product, not
 an individual variation. Shopee cooldown/slot restrictions remain authoritative;
 rejections are logged as failures, without automatic retries or paid ads.
 
+Previously confirmed boosted item IDs are permanently excluded, using all existing
+history (including partial successes). There is no automatic rotation reset.
+The entire sticker group gets at most one successful product slot per calendar
+day in Asia/Jakarta, and at most one sticker is selected per batch. Names containing
+the words stiker, sticker, or stickers identify this group. Fewer than four products
+are sent when these rules leave insufficient candidates; no candidates means skip.
+Keep `runs.jsonl`: it is the persistent boost history, not a disposable log.
+Malformed history stops the job rather than ignoring exclusions.
+
 Preview: `C:\xampp\php\php.exe tools/boost-shopee-products.php`
 
 Execute: `C:\xampp\php\php.exe tools/boost-shopee-products.php --send`

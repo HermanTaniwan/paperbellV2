@@ -36,4 +36,28 @@ $partial = new ShopeeBoostService(static function($method, $path, $query, $body)
     return ['response'=>['item_list'=>array_map(fn($id)=>['item_id'=>$id, 'item_status'=>'NORMAL', 'stock_info_v2'=>['summary_info'=>['total_available_stock'=>5]]], [1,2])]];
 });
 if ($partial->run(true)['status'] !== 'failed') throw new RuntimeException('Partial success must not be reported as full success.');
+$today = '2026-12-22';
+$history = ShopeeBoostService::history([
+    ['at'=>'2026-12-21T10:00:00+07:00', 'status'=>'boosted', 'selected'=>['item_id'=>1, 'name'=>'Stiker lama']],
+    ['at'=>'2026-12-22T09:00:00+07:00', 'status'=>'preview', 'selected'=>[['item_id'=>2, 'name'=>'Stiker preview']]],
+    ['at'=>'2026-12-22T10:00:00+07:00', 'status'=>'failed', 'selected'=>[['item_id'=>3, 'name'=>'Sticker baru'], ['item_id'=>4, 'name'=>'Planner']], 'boosted_item_ids'=>[3]],
+], $today);
+if ($history !== ['boosted'=>[1=>true, 3=>true], 'sticker_today'=>true]) throw new RuntimeException('Historical success import failed.');
+$tomorrow = ShopeeBoostService::history([
+    ['at'=>'2026-12-22T16:59:00Z', 'status'=>'boosted', 'selected'=>[['item_id'=>1, 'name'=>'STIKER']]],
+], '2026-12-23');
+if ($tomorrow['sticker_today'] || empty($tomorrow['boosted'][1])) throw new RuntimeException('WIB midnight must reset group quota but preserve product exclusion.');
+$policy = new ShopeeBoostService(static function($method, $path, $query, $body): array {
+    if ($method === 'POST') throw new RuntimeException('Preview unexpectedly sent a boost.');
+    if (str_ends_with($path, '/get_item_list')) return ['response'=>['item'=>array_map(fn($id)=>['item_id'=>$id], range(1, 6)), 'has_next_page'=>false]];
+    return ['response'=>['item_list'=>array_map(fn($id)=>['item_id'=>$id, 'item_name'=>$id <= 3 ? 'Stiker '.$id : 'Planner '.$id, 'item_status'=>'NORMAL', 'stock_info_v2'=>['summary_info'=>['total_available_stock'=>1]]], range(1, 6))]];
+});
+for ($attempt=0; $attempt<20; $attempt++) {
+    $selection = $policy->run(false, ['boosted'=>[4=>true], 'sticker_today'=>false])['selected'];
+    $stickers = array_filter($selection, [ShopeeBoostService::class, 'isSticker']);
+    if (count($selection) !== 3 || count($stickers) !== 1 || in_array(4, array_column($selection, 'item_id'), true)) throw new RuntimeException('Repeat exclusion or per-batch sticker cap failed.');
+}
+$selection = $policy->run(false, ['boosted'=>[4=>true], 'sticker_today'=>true])['selected'];
+if (array_column($selection, 'item_id') !== [5,6] && array_column($selection, 'item_id') !== [6,5]) throw new RuntimeException('Daily sticker quota failed.');
+if ($policy->run(false, ['boosted'=>array_fill_keys(range(1,6), true)])['status'] !== 'skipped') throw new RuntimeException('Exhausted catalog must skip, never reset.');
 echo "Shopee boost tests passed\n";

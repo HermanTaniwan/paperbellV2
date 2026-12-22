@@ -6,7 +6,31 @@ final class ShopeeBoostService
 {
     public function __construct(private Closure $request) {}
 
-    public function run(bool $send = false): array
+    public static function isSticker(array $item): bool
+    {
+        return preg_match('/\b(stiker|sticker|stickers)\b/iu', (string)($item['name'] ?? '')) === 1;
+    }
+
+    /** Import confirmed successes, including the older single-product log format. */
+    public static function history(array $runs, string $today): array
+    {
+        $boosted = []; $stickerToday = false;
+        foreach ($runs as $run) {
+            $selected = $run['selected'] ?? [];
+            if (isset($selected['item_id'])) $selected = [$selected];
+            $success = $run['status'] === 'boosted'
+                ? array_column($selected, 'item_id') : ($run['boosted_item_ids'] ?? []);
+            if (!$success) continue;
+            $day = (new DateTimeImmutable($run['at']))->setTimezone(new DateTimeZone('Asia/Jakarta'))->format('Y-m-d');
+            foreach ($success as $id) $boosted[(int)$id] = true;
+            foreach ($selected as $item) {
+                if ($day === $today && in_array((int)$item['item_id'], array_map('intval', $success), true) && self::isSticker($item)) $stickerToday = true;
+            }
+        }
+        return ['boosted'=>$boosted, 'sticker_today'=>$stickerToday];
+    }
+
+    public function run(bool $send = false, array $history = []): array
     {
         $ids = []; $offset = 0;
         for ($page = 0; ; $page++) {
@@ -30,18 +54,22 @@ final class ShopeeBoostService
             foreach ($data['response']['item_list'] as $item) {
                 $id = (int)($item['item_id'] ?? 0);
                 $stock = (int)($item['stock_info_v2']['summary_info']['total_available_stock'] ?? 0);
-                if (isset($ids[$id]) && ($item['item_status'] ?? '') === 'NORMAL' && $stock > 0) {
-                    $eligible[$id] = ['item_id'=>$id, 'sku'=>(string)($item['item_sku'] ?? ''), 'name'=>(string)($item['item_name'] ?? '')];
+                if (isset($ids[$id]) && empty($history['boosted'][$id]) && ($item['item_status'] ?? '') === 'NORMAL' && $stock > 0) {
+                    $candidate = ['item_id'=>$id, 'sku'=>(string)($item['item_sku'] ?? ''), 'name'=>(string)($item['item_name'] ?? '')];
+                    if (!empty($history['sticker_today']) && self::isSticker($candidate)) continue;
+                    $eligible[$id] = $candidate;
                 }
             }
         }
-        if (!$eligible) return ['status'=>'skipped', 'reason'=>'No live in-stock products.'];
+        if (!$eligible) return ['status'=>'skipped', 'reason'=>'No unboosted live in-stock products within the daily sticker limit.'];
         $items = array_values($eligible);
         $selected = [];
         while ($items && count($selected) < 4) {
             $index = random_int(0, count($items)-1);
             $selected[] = $items[$index];
+            $sticker = self::isSticker($items[$index]);
             array_splice($items, $index, 1);
+            if ($sticker) $items = array_values(array_filter($items, fn(array $item): bool => !self::isSticker($item)));
         }
         if (!$send) return ['status'=>'preview', 'eligible'=>count($eligible), 'selected'=>$selected];
         $selectedIds = array_column($selected, 'item_id');

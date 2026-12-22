@@ -15,6 +15,15 @@ $log = static function(array $result) use ($dir): void {
     echo $line;
 };
 try {
+    $runs = [];
+    if (is_file($dir.'/runs.jsonl')) {
+        $file = new SplFileObject($dir.'/runs.jsonl', 'r');
+        foreach ($file as $line) {
+            if (trim((string)$line) === '') continue;
+            $runs[] = json_decode($line, true, 512, JSON_THROW_ON_ERROR);
+        }
+    }
+    $history = ShopeeBoostService::history($runs, date('Y-m-d'));
     $config = require $root.'/config.php';
     $oauth = new MarketplaceOAuthService(Database::mysql($config['mysql']), new OAuthVault($config['oauth']['key_file']), $config['oauth']);
     $request = static function(string $method, string $path, array $extra, ?array $body) use ($oauth): array {
@@ -34,7 +43,7 @@ try {
         }
         return $json;
     };
-    $result = (new ShopeeBoostService($request))->run($send);
+    $result = (new ShopeeBoostService($request))->run($send, $history);
     $log($result);
     exit($result['status'] === 'failed' ? 1 : 0);
 } catch (Throwable $e) {
