@@ -2,27 +2,22 @@
 declare(strict_types=1);
 if (PHP_SAPI !== 'cli') { http_response_code(403); exit; }
 $root = dirname(__DIR__);
-foreach (['Database', 'OAuthVault', 'MarketplaceOAuthService', 'ShopeeBoostService'] as $class) require_once $root.'/src/'.$class.'.php';
+foreach (['Database', 'OAuthVault', 'MarketplaceOAuthService', 'ShopeeBoostService', 'ShopeeBoostHistory'] as $class) require_once $root.'/src/'.$class.'.php';
 date_default_timezone_set('Asia/Jakarta');
 $dir = $root.'/storage/shopee-boost';
 if (!is_dir($dir) && !mkdir($dir, 0700, true)) throw new RuntimeException('Cannot create boost directory.');
 $lock = fopen($dir.'/worker.lock', 'c');
 if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) { fwrite(STDERR, "Boost already running.\n"); exit(1); }
 $send = in_array('--send', $argv, true);
-$log = static function(array $result) use ($dir): void {
-    $line = json_encode(['at'=>date(DATE_ATOM)] + $result, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR).PHP_EOL;
-    if (file_put_contents($dir.'/runs.jsonl', $line, FILE_APPEND | LOCK_EX) === false) throw new RuntimeException('Cannot write boost log.');
+$store = new ShopeeBoostHistory($dir.'/runs.jsonl');
+$log = static function(array $result) use ($store): void {
+    $run = ['at'=>date(DATE_ATOM)] + $result;
+    $store->runs($run);
+    $line = json_encode($run, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR).PHP_EOL;
     echo $line;
 };
 try {
-    $runs = [];
-    if (is_file($dir.'/runs.jsonl')) {
-        $file = new SplFileObject($dir.'/runs.jsonl', 'r');
-        foreach ($file as $line) {
-            if (trim((string)$line) === '') continue;
-            $runs[] = json_decode($line, true, 512, JSON_THROW_ON_ERROR);
-        }
-    }
+    $runs = $store->runs();
     $history = ShopeeBoostService::history($runs, date('Y-m-d'));
     $config = require $root.'/config.php';
     $oauth = new MarketplaceOAuthService(Database::mysql($config['mysql']), new OAuthVault($config['oauth']['key_file']), $config['oauth']);

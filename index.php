@@ -443,6 +443,7 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
           </template>
           <div v-else class="shopee-comparison-empty" role="status">{{productClicksLoading?'Memuat data klik harian...':'Belum ada data klik pada rentang ini.'}}</div>
         </article>
+        <boost-history :api="api"></boost-history>
         <product-traffic :api="api" :refresh-key="shopeeStats"></product-traffic>
         <template v-if="shopeeStats"><article class="panel shopee-page-hero"><div><span class="eyebrow">PRODUK & SKU</span><h2>Produk penggerak omzet</h2><p>Top SKU pada {{shopeeStats.meta.latestLabel}} berdasarkan laporan Seller Centre.</p></div><span class="shopee-source-badge">Top 5 menyumbang {{shopeePercent(shopeeStats.topProductsShare,1)}}</span></article>
         <article class="panel shopee-card"><div class="shopee-table-wrap"><table class="shopee-product-table"><thead><tr><th>Produk / SKU</th><th>Kontribusi</th><th>Omzet</th><th>Order atribusi</th><th>Unit</th><th>Konversi</th></tr></thead><tbody><tr v-for="product in shopeeStats.topProducts" :key="product.code"><td><b>{{product.name}}</b><small>{{product.code}}</small></td><td><span class="shopee-share"><i :style="{'--share':shopeeProductBar(product)+'%'}"></i>{{shopeePercent(product.share,1)}}</span></td><td>{{currency(product.sales)}}</td><td>{{number(product.orders)}}</td><td>{{number(product.units)}}</td><td>{{shopeePercent(product.conversion,2)}}</td></tr></tbody></table></div></article>
@@ -1762,8 +1763,9 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
 <script src="assets/vue.global.prod.js">
 </script>
 <script src="assets/product-traffic.js?v=3"></script>
+<script src="assets/boost-history.js?v=1"></script>
 <script src="assets/instagram-reels.js?v=1"></script>
-<script src="assets/app.js?v=186">
+<script src="assets/app.js?v=189">
 </script>
 </body>
 </html>

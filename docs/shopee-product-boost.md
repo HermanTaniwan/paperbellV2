@@ -11,7 +11,7 @@ an individual variation. Shopee cooldown/slot restrictions remain authoritative;
 rejections are logged as failures, without automatic retries or paid ads.
 
 Previously confirmed boosted item IDs are excluded from the initial selection,
-using all existing history (including partial successes). If fewer than four
+using the retained last month of history (including partial successes). If fewer than four
 products are selected, fill remaining slots randomly from live, in-stock loose leaf
 or planner listings, including previously boosted listings. Names containing
 loose leaf, loose-leaf, looseleaf, or planner identify this fallback; sticker
@@ -20,7 +20,12 @@ The entire sticker group gets at most one successful product slot per calendar
 day in Asia/Jakarta, and at most one sticker is selected per batch. Names containing
 the words stiker, sticker, or stickers identify this group. Fewer than four products
 are sent when these rules leave insufficient candidates; no candidates means skip.
-Keep `runs.jsonl`: it is the persistent boost history, not a disposable log.
+The Products & SKU page shows confirmed boosts, including partial successes,
+with WIB timestamps, product names, SKUs and Shopee IDs, newest first.
+`runs.jsonl` retains only the last calendar month (same time in the previous
+month, clamped to its last day). Expired records are removed under a shared
+file lock when history is viewed or the scheduled job reads/writes it.
+Expired products become eligible for initial selection again.
 Malformed history stops the job rather than ignoring exclusions.
 
 Preview: `C:\xampp\php\php.exe tools/boost-shopee-products.php`

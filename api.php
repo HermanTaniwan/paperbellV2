@@ -23,6 +23,7 @@ require __DIR__ . '/src/AppNotificationService.php';
 require __DIR__ . '/src/ShopeeShopStatsService.php';
 require __DIR__ . '/src/ShopeeProductClicksService.php';
 require __DIR__ . '/src/ShopeeProductTrafficService.php';
+require __DIR__ . '/src/ShopeeBoostHistory.php';
 require __DIR__ . '/src/MarketplacePriceService.php';
 require __DIR__ . '/src/ShopeeStockService.php';
 require __DIR__ . '/src/OrderThumbnailService.php';
@@ -188,6 +189,8 @@ try {
     // API requests only read the user after authentication. Release PHP's
     // session-file lock now so page data and printer status can load in parallel.
     session_write_close();
+
+    if ($action === 'shopee_boost_history') respond((new ShopeeBoostHistory(__DIR__.'/storage/shopee-boost/runs.jsonl'))->overview());
 
     $mysql = Database::mysql($config['mysql']);
     $pathResolver = new HostPathResolver($config['paths']??[]);
