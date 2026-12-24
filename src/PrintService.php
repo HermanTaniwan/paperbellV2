@@ -288,7 +288,7 @@ final class PrintService
         if(!in_array($jobType,['manual','stock'],true))throw new InvalidArgumentException('Jenis job mapping tidak valid.');
         if($mappingId<=0)throw new InvalidArgumentException('Pilih PDF dari Data Mapping terlebih dahulu.');$stmt=$this->db->prepare('SELECT * FROM data_mappings WHERE id=?');$stmt->execute([$mappingId]);$mapping=$stmt->fetch();
         if(!$mapping)throw new RuntimeException('Data Mapping tidak ditemukan. Silakan pilih ulang setelah sinkronisasi.');
-        if(PersonalManualPrint::matches($mapping)&&$jobType==='stock')throw new InvalidArgumentException('LCALPSH6 memakai 30 lembar dan sesi manual. Cetak melalui Order atau PDF dari Data Mapping.');
+        if(PersonalManualPrint::matches($mapping)&&$jobType==='stock')throw new InvalidArgumentException('Personal memakai 30 lembar dan sesi manual. Cetak melalui Order atau PDF dari Data Mapping.');
         $mapping=$this->prepareMapping($mapping);$file=$this->pathResolver->resolve((string)$mapping['file_path']);if(!is_file($file)||strtolower(pathinfo($file,PATHINFO_EXTENSION))!=='pdf')throw new RuntimeException('File PDF pada Data Mapping tidak ditemukan.');
         $printer=trim($printer!==''?$printer:$this->resolveMappedPrinter((string)$mapping['printer']));if($printer===''||!in_array($printer,$this->configuredPrinters(),true))throw new RuntimeException('Printer tidak tersedia atau dinonaktifkan.');
         $mapping['printer']=$printer;$options=$this->normalizePrintOptions($mapping,$input);$copies=(int)$options['copies'];
@@ -337,7 +337,7 @@ final class PrintService
 
     public function prepareMapping(array $mapping): array
     {
-        if(PersonalManualPrint::matches($mapping)) return array_replace($mapping,['file_path'=>dirname(__DIR__).'/storage/product-pdfs/LCALPSH6-ready.pdf','printer'=>PersonalManualPrint::PRINTER,'copies'=>1,'page_from'=>1,'page_to'=>60,'paper'=>'PERSONAL','duplex'=>'simplex']);
+        if(PersonalManualPrint::matches($mapping)) return array_replace($mapping,['file_path'=>dirname(__DIR__).'/storage/product-pdfs/'.strtoupper(trim((string)$mapping['sku_id'])).'-ready.pdf','printer'=>PersonalManualPrint::PRINTER,'copies'=>1,'page_from'=>1,'page_to'=>60,'paper'=>'PERSONAL','duplex'=>'simplex']);
         if(!LooseleafMixService::isMix($mapping))return $mapping;
         $config=require dirname(__DIR__).'/config.php';
         return (new LooseleafMixService($this->db,dirname(__DIR__),$config['printing']['python'],$this->pathResolver))->prepare($mapping);

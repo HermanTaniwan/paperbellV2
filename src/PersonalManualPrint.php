@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-/** The confirmed LCALPSH6 workflow: even ascending, flip the stack, odd ascending. */
+/** The Personal 30-sheet workflow: even ascending, flip the stack, odd ascending. */
 final class PersonalManualPrint
 {
     public const PRINTER = 'EPSON WF-C5390 Custom Color';
@@ -9,7 +9,7 @@ final class PersonalManualPrint
 
     public static function matches(array $mapping): bool
     {
-        return strtoupper(trim((string)($mapping['sku_id'] ?? ''))) === 'LCALPSH6';
+        return in_array(strtoupper(trim((string)($mapping['sku_id'] ?? ''))), ['LCALPSH6','LWEKA6PSH6'], true);
     }
 
     public static function settings(string $phase, int $copies): string
@@ -62,7 +62,7 @@ final class PersonalManualPrint
     /** Enqueue is supplied by PrintService so its existing duplicate protection is retained. */
     public function start(array $job, callable $enqueue): array
     {
-        if ($job['printer'] !== self::PRINTER) throw new InvalidArgumentException('LCALPSH6 memakai '.self::PRINTER.'.');
+        if ($job['printer'] !== self::PRINTER) throw new InvalidArgumentException('Personal 30 lembar memakai '.self::PRINTER.'.');
         self::settings('even', (int)$job['copies']);
         $lock = $this->db->prepare('SELECT GET_LOCK(?,5)');
         $lock->execute([self::lockName()]);
@@ -71,7 +71,7 @@ final class PersonalManualPrint
             $this->db->beginTransaction();
             $active = $this->db->query("SELECT * FROM personal_manual_sessions WHERE status NOT IN ('completed','cancelled') LIMIT 1 FOR UPDATE")->fetch();
             if ($active) {
-                throw new RuntimeException('Selesaikan sesi manual LCALPSH6 #'.$active['id'].' di panel Printer Job terlebih dahulu.');
+                throw new RuntimeException('Selesaikan sesi manual Personal #'.$active['id'].' di panel Printer Job terlebih dahulu.');
             }
             $busy = $this->db->query("SELECT id FROM print_jobs WHERE printer LIKE '%5390%' AND status IN ('processing','submitted','moving','cancel_requested') LIMIT 1 FOR UPDATE")->fetchColumn();
             if ($busy) throw new RuntimeException('Tunggu antrean WF-C5390 selesai sebelum memasukkan kertas Personal.');

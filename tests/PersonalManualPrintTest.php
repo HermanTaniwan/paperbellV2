@@ -9,6 +9,13 @@ function rejectManual(callable $fn):void { try{$fn();}catch(RuntimeException|Inv
 
 checkManual(PersonalManualPrint::matches(['sku_id'=>'lcalpsh6']),'SKU profile not recognized.');
 checkManual(!PersonalManualPrint::matches(['sku_id'=>'LCALPSH5']),'Unrelated SKU affected.');
+checkManual(PersonalManualPrint::matches(['sku_id'=>' lweka6psh6 ']),'Weekly Personal SKU profile not recognized.');
+$profileService=(new ReflectionClass(PrintService::class))->newInstanceWithoutConstructor();
+foreach(['LCALPSH6','LWEKA6PSH6'] as $sku){
+    $mapping=$profileService->prepareMapping(['sku_id'=>$sku]);
+    checkManual(basename($mapping['file_path'])===$sku.'-ready.pdf','Personal SKU used another design.');
+    checkManual($mapping['page_to']===60&&$mapping['paper']==='PERSONAL','Wrong Personal production profile.');
+}
 foreach(['even'=>range(2,60,2),'odd'=>range(1,59,2)] as $phase=>$pages){
     $tokens=explode(',',PersonalManualPrint::settings($phase,1));
     checkManual(array_map('intval',array_slice($tokens,0,30))===$pages,'Wrong phase ordering.');

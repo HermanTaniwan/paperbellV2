@@ -1476,7 +1476,7 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
 
           <p v-if="queueWidgetError" class="printer-incident-message" role="alert">{{queueWidgetError}} Status antrean belum diperbarui.</p>
           <article v-for="s in (queueData.manualSessions||[])" :key="'manual-'+s.id" class="panel">
-            <h3>LCALPSH6 - Sesi manual #{{s.id}}</h3>
+            <h3>Personal 30 lembar - Sesi manual #{{s.id}}</h3>
             <p>{{manualStatus(s)}} - {{30*Number(s.copies)}} lembar - {{s.order_sn||'Cetak dari mapping'}}</p>
             <small>WFC 5390 Custom Color - Personal 95 x 171 mm - tray atas. Job Paperbell lain untuk printer ini menunggu sampai sesi ditutup.</small>
             <p v-if="s.status==='waiting_flip'">Tunggu semua kertas keluar. Flip seluruh tumpukan kiri-kanan seperti membuka buku, tanpa menukar atas-bawah. Masukkan ulang semua lembar dengan sisi kosong menghadap area cetak; jangan ubah urutannya.</p>

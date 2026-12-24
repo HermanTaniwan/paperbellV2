@@ -64,3 +64,23 @@ the real PrintService duplicate protection and lock release after a database
 reconnect while a statement retains the old connection, using connection-local
 temporary tables. The native helper supports `-Paper Personal -ValidateOnly`
 for a driver check that submits no print job.
+
+## LWEKA6PSH6 weekly layout
+
+LWEKA6PSH6 uses the same 95 x 171 mm, 30-sheet manual workflow. Its uploaded
+filename says Monthly, but its artwork is a weekly spread (Notes/Mon/Tue/Wed
+on the left, Thu/Fri/Sat/Sun on the right). Keep this design separate from
+LCALPSH6. The production PDF has blank pages 1 and 60 and 29 weekly spreads.
+The source MediaBox starts at y=8.460006 points; translate the artwork to a
+zero origin without scaling, cropping or changing the design.
+
+Build and register without submitting print jobs:
+
+```powershell
+storage/runtime/python-full/python.exe tools/build_personal_weekly_pdf.py 'C:\path\master.pdf' 'C:\path\ready.pdf'
+C:\xampp\php\php.exe tools\register-personal-monthly.php --sku LWEKA6PSH6 --ready 'C:\path\ready.pdf' --master 'C:\path\master.pdf' --apply
+```
+
+Both registration profiles validate the inspected master and production hashes.
+The weekly layout has been digitally checked; a physical full-pack trial is
+still needed to confirm printer alignment and stack order for this design.
