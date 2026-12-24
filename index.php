@@ -34,6 +34,7 @@ header('Pragma: no-cache');
   <link rel="stylesheet" href="assets/analytics-comparison.css?v=2">
   <link rel="stylesheet" href="assets/stock-management.css?v=3">
   <link rel="stylesheet" href="assets/stock-management-fix.css?v=5">
+  <link rel="stylesheet" href="assets/personal-manual.css?v=1">
 </head>
 <body>
 <script>
@@ -634,7 +635,7 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
 <button v-if="!line.printed&&line.has_inventory" class="ghost inventory-use-button" :disabled="isCancelledOrder(row)||line.inventoryUsing" :title="'Sesuai varian: '+line.inventory_ready_qty+'; belum dilubangi: '+line.inventory_unpunched_qty" @click="useInventory(line)">{{line.inventoryUsing?'Memproses…':('Gunakan inventory ('+line.inventory_qty+')')}}</button>
 <small v-if="!line.printed&&line.inventory_unpunched_qty>0">{{line.inventory_ready_qty}} pak sesuai varian + {{line.inventory_unpunched_qty}} pak belum dilubangi (stok bersama)</small>
 </div>
-<p v-if="line.print_options.manual_profile"><b>Manual 2 fase - Personal 95 x 171 mm - tray atas</b><br>Genap menaik, flip seluruh tumpukan kiri-kanan, lalu ganjil menaik.<br><button v-if="manualSession(line)" class="ghost" @click="openQueuePanel">Lanjutkan sesi di Printer Job</button></p>
+<div v-if="line.print_options.manual_profile" class="personal-manual-note"><span>Cetak manual 2 tahap <span class="personal-manual-meta">· Personal 95 × 171 mm</span></span><button v-if="manualSession(line)" class="ghost" @click="openQueuePanel">Lihat sesi</button></div>
 <details v-if="!line.print_options.manual_profile" class="advanced-print inline-advanced">
 <summary>Pengaturan cetak item</summary>
 <div class="print-options-grid">
@@ -1100,7 +1101,7 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
 <input title="Jumlah salinan" type="number" min="1" max="99" v-model.number="mappingPdfPicker.settings.copies">
 <button :disabled="mappingPdfPicker.printing" @click="printMappingPdf">{{mappingPdfPicker.printing?'Mengantre…':'Cetak mapping'}}</button>
 </div>
-<p v-if="mappingPdfPicker.settings.manual_profile">Manual 2 fase - Personal 95 x 171 mm - tray atas. Genap dulu, flip seluruh tumpukan kiri-kanan, lalu ganjil.</p>
+<p v-if="mappingPdfPicker.settings.manual_profile" class="personal-manual-note">Manual 2 tahap · Personal 95 × 171 mm · tray atas</p>
 <details v-else class="manual-advanced"><summary>Pengaturan halaman</summary><div><label>Dari<input type="number" min="1" v-model.number="mappingPdfPicker.settings.page_from"></label><label>Sampai<input type="number" min="0" v-model.number="mappingPdfPicker.settings.page_to"><small>0 = akhir PDF</small></label><label>Pilihan<select v-model="mappingPdfPicker.settings.parity" @change="mappingPdfPicker.settings.parity!=='all'&&(mappingPdfPicker.settings.duplex='simplex')"><option value="all">Semua halaman</option><option value="odd">Ganjil</option><option value="even">Genap</option></select></label></div></details>
 </div>
 </div>
@@ -1475,16 +1476,23 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
           </div>
 
           <p v-if="queueWidgetError" class="printer-incident-message" role="alert">{{queueWidgetError}} Status antrean belum diperbarui.</p>
-          <article v-for="s in (queueData.manualSessions||[])" :key="'manual-'+s.id" class="panel">
-            <h3>Personal 30 lembar - Sesi manual #{{s.id}}</h3>
-            <p>{{manualStatus(s)}} - {{30*Number(s.copies)}} lembar - {{s.order_sn||'Cetak dari mapping'}}</p>
-            <small>WFC 5390 Custom Color - Personal 95 x 171 mm - tray atas. Job Paperbell lain untuk printer ini menunggu sampai sesi ditutup.</small>
-            <p v-if="s.status==='waiting_flip'">Tunggu semua kertas keluar. Flip seluruh tumpukan kiri-kanan seperti membuka buku, tanpa menukar atas-bawah. Masukkan ulang semua lembar dengan sisi kosong menghadap area cetak; jangan ubah urutannya.</p>
-            <p v-if="s.status==='waiting_check'">Tunggu semua kertas keluar. Periksa urutan 1-60 per pak, spread searah, halaman pertama dan terakhir kosong.</p>
-            <button v-if="s.status==='waiting_flip'&&['submitted','completed'].includes(s.even_status)" :disabled="!!queueActionKey" @click="manualSessionAction(s,'continue')">Kertas sudah dibalik - lanjut fase 2</button>
-            <button v-if="s.status==='waiting_check'&&['submitted','completed'].includes(s.odd_status)" :disabled="!!queueActionKey" @click="manualSessionAction(s,'finish')">Hasil sudah diperiksa - selesai</button>
-            <p v-if="['failed','cancelled'].includes(s.odd_job_id?s.odd_status:s.even_status)">Fase ini gagal atau dibatalkan. Periksa printer sebelum mencoba lagi melalui job terkait.</p>
-            <button class="ghost" :disabled="!!queueActionKey" @click="manualSessionAction(s,'cancel')">Batalkan sesi</button>
+          <article v-for="s in (queueData.manualSessions||[])" :key="'manual-'+s.id" class="panel personal-manual-session">
+            <div class="personal-manual-heading"><h3>Cetak manual #{{s.id}}</h3><span>{{30*Number(s.copies)}} lembar</span></div>
+            <p class="personal-manual-status">{{manualStatus(s)}}</p>
+            <p v-if="s.status==='waiting_flip'" class="personal-manual-prompt">Setelah semua kertas keluar, balik seluruh tumpukan kiri–kanan, lalu masukkan kembali.</p>
+            <p v-if="s.status==='waiting_check'" class="personal-manual-prompt">Periksa urutan 1–60 per pak; halaman awal dan akhir kosong.</p>
+            <p v-if="['failed','cancelled'].includes(s.odd_job_id?s.odd_status:s.even_status)" class="personal-manual-prompt">Periksa printer. Coba ulang lewat job terkait.</p>
+            <details class="personal-manual-details">
+              <summary>Detail &amp; panduan</summary>
+              <p>{{s.order_sn||'Cetak dari mapping'}} · WF-C5390 Custom Color</p>
+              <p>Personal 95 × 171 mm · tray atas. Job lain di printer ini menunggu sampai sesi selesai.</p>
+              <p>Genap menaik &rarr; balik tumpukan &rarr; ganjil menaik. Balik seperti membuka buku, tanpa menukar atas–bawah atau urutan lembar. Masukkan semua lembar dengan sisi kosong menghadap area cetak.</p>
+            </details>
+            <div class="personal-manual-actions">
+              <button v-if="s.status==='waiting_flip'&&['submitted','completed'].includes(s.even_status)" :disabled="!!queueActionKey" @click="manualSessionAction(s,'continue')">Sudah dibalik · lanjut</button>
+              <button v-if="s.status==='waiting_check'&&['submitted','completed'].includes(s.odd_status)" :disabled="!!queueActionKey" @click="manualSessionAction(s,'finish')">Hasil sesuai · selesai</button>
+              <button class="ghost" :disabled="!!queueActionKey" @click="manualSessionAction(s,'cancel')">Batalkan</button>
+            </div>
           </article>
           <div v-if="queueData.printerUsage" class="usage-queue-summary" :class="{'usage-check':queueData.printerUsage.needs_check}">
             <div class="usage-queue-head"><b>WF-C5390</b><button type="button" class="link" @click="closeQueuePanel();go('printers')">Detail</button></div>

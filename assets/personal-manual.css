@@ -1,0 +1,15 @@
+/* Compact manual-print guidance in order rows and the printer drawer. */
+.personal-manual-note{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:10px 0 0;font-size:11px;line-height:1.5;color:var(--ink)}
+.personal-manual-meta{color:var(--muted)}
+.personal-manual-note button{font-size:11px;padding:6px 10px;min-height:32px}
+.panel.personal-manual-session{padding:14px 16px;margin-bottom:10px;font-size:12px;line-height:1.5}
+.personal-manual-heading{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.personal-manual-heading h3{margin:0;font-size:13px;line-height:1.4}
+.personal-manual-heading>span{font-size:11px;white-space:nowrap;color:var(--muted)}
+.personal-manual-session .personal-manual-status{margin:5px 0 0;font-size:11px;color:var(--muted)}
+.personal-manual-session .personal-manual-prompt{margin:10px 0;font-size:12px;line-height:1.5}
+.personal-manual-details{margin-top:9px;font-size:11px;color:var(--muted);overflow-wrap:anywhere}
+.personal-manual-details summary{cursor:pointer;width:fit-content;padding:4px 0;font-size:11px}
+.personal-manual-details p{margin:7px 0;font-size:11px;line-height:1.5}
+.personal-manual-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.personal-manual-actions button{font-size:11px;line-height:1.4;padding:8px 10px;min-height:34px}
