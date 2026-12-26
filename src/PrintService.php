@@ -253,22 +253,57 @@ final class PrintService
         if($printer===''||!in_array($printer,$this->configuredPrinters(),true))throw new RuntimeException('Printer tidak tersedia atau dinonaktifkan.');$mapping=['page_from'=>1,'page_to'=>0,'copies'=>1,'duplex'=>'simplex','paper'=>'DEFAULT','printer'=>$printer];$options=$this->normalizePrintOptions($mapping,$input);$settings=$this->productSettings($mapping,(int)$options['copies'],$options);$id=$this->insertJob($type,'',null,$file,$printer,$settings,(int)$options['copies'],$user);return['ok'=>true,'id'=>$id,'options'=>$options];
     }
 
-    public function queuePaperbell(string $printer, string $paper, int $copies, string $user, string $page = '2'): array
+    public function queuePaperbell(string $printer, string $paper, int $copies, string $user, string $page = '3'): array
     {
         if (!in_array($paper, ['A5','B5'], true)) throw new InvalidArgumentException('Pilih ukuran A5 atau B5.');
         if ($copies < 1 || $copies > 999) throw new InvalidArgumentException('Jumlah lembar harus 1 sampai 999.');
-        if (!in_array($page, ['2','3'], true)) throw new InvalidArgumentException('Pilih Kartu Paperbell atau Kartu Isi Pack.');
+        if (!in_array($page, ['2','3','calendar'], true)) throw new InvalidArgumentException('Pilih Kartu Paperbell, Kartu Isi Pack, atau Kalender 2027.');
         if (!in_array($printer, $this->configuredPrinters(), true)) throw new InvalidArgumentException('Pilih printer yang tersedia.');
         $file = '';
+        $filename = $page === 'calendar'
+            ? 'Calendar 2027.pdf'
+            : 'Paperbell '.$paper.'.pdf';
         foreach (['M:/My Drive/Paperbell', 'G:/My Drive/Paperbell'] as $directory) {
-            $candidate = $directory.'/Paperbell '.$paper.'.pdf';
+            $candidate = $directory.'/'.$filename;
             if (is_file($candidate)) { $file = $candidate; break; }
         }
-        if ($file === '') throw new RuntimeException('Paperbell '.$paper.'.pdf tidak ditemukan di folder My Drive/Paperbell.');
-        $settings = $page.',simplex,noscale,paper='.$paper.',bin=7,quality=normal';
+        if ($file === '') throw new RuntimeException($filename.' tidak ditemukan di folder My Drive/Paperbell.');
+        $printPage = $page === 'calendar' ? ($paper === 'A5' ? '1' : '2') : $page;
+        if ($page === 'calendar') {
+            $file = $this->prepareCalendarPdf($file, $paper);
+            $printPage = '1';
+        }
+        $settings = $printPage.',simplex,noscale,paper='.$paper.',bin=7,quality=normal';
         if ($copies > 1) $settings .= ','.$copies.'x';
         $id = $this->insertJob('manual', '', null, $file, $printer, $settings, $copies, $user);
         return ['ok'=>true, 'id'=>$id];
+    }
+
+    private function prepareCalendarPdf(string $source, string $paper): string
+    {
+        $root = dirname(__DIR__);
+        $config = require $root.'/config.php';
+        $directory = $root.'/storage/print-labels/prepared';
+        if (!is_dir($directory) && !mkdir($directory, 0775, true) && !is_dir($directory)) {
+            throw new RuntimeException('Folder PDF kalender siap cetak tidak dapat dibuat.');
+        }
+        $output = $directory.'/calendar-'.$paper.'-'.bin2hex(random_bytes(12)).'.pdf';
+        $pipes = [];
+        try {
+            $process = proc_open([$config['printing']['python'], $root.'/tools/prepare_calendar_pdf.py', $source, $output, $paper], [1=>['pipe','w'], 2=>['pipe','w']], $pipes, null, null, ['bypass_shell'=>true]);
+            if (!is_resource($process)) throw new RuntimeException('Proses PDF kalender tidak dapat dijalankan.');
+            $stdout = stream_get_contents($pipes[1]);
+            $stderr = stream_get_contents($pipes[2]);
+            fclose($pipes[1]);
+            fclose($pipes[2]);
+            if (proc_close($process) !== 0 || !is_file($output) || filesize($output) === 0) {
+                throw new RuntimeException('Gagal menyiapkan kalender '.$paper.': '.trim($stderr ?: $stdout));
+            }
+            return $output;
+        } catch (Throwable $error) {
+            if (is_file($output)) unlink($output);
+            throw $error;
+        }
     }
 
     public function mappingPdfChoices(string $query): array
