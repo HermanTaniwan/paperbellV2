@@ -91,6 +91,12 @@ This starts a separate two-phase replacement session linked to the order line,
 preserving the original printed flags and completion time. There is no separate
 replacement form for this order flow; the inspection repair form remains in
 Printer Job for an active manual session.
+The server also honors explicit partial `page_from`/`page_to` ranges sent by
+older browser tabs before normalizing the fixed Personal profile. Pages 1–16
+therefore create an eight-sheet replacement even without the newer browser
+request format. Ambiguous full-pack reprints without explicit replacement
+settings are rejected with a reload instruction; they never silently queue
+30 sheets. Partial requests for an unprinted item are rejected as well.
 Partial replacements cannot start a previously unprinted order as a full pack.
 No inventory quantities are added for replacement sheets. Cancellation retains
 the damage record; the history describes the session status as well.

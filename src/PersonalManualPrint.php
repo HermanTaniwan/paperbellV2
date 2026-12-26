@@ -82,6 +82,32 @@ final class PersonalManualPrint
         return ['sheet_from'=>$from,'sheet_to'=>$to,'note'=>$note];
     }
 
+    /** Read the raw request before the fixed full-pack profile normalizes it. */
+    public static function orderReplacement(array $input, bool $printed): ?array
+    {
+        if (array_key_exists('replacement',$input)) {
+            if (!$printed) throw new RuntimeException('Untuk item yang belum selesai, gunakan Cetak pengganti di pemeriksaan hasil sesi aktif.');
+            if (!is_array($input['replacement'])) throw new InvalidArgumentException('Pengaturan pengganti tidak valid.');
+            return self::replacementInput($input['replacement']);
+        }
+        if (array_key_exists('page_from',$input) || array_key_exists('page_to',$input)) {
+            $from=filter_var($input['page_from']??null,FILTER_VALIDATE_INT);
+            $to=filter_var($input['page_to']??null,FILTER_VALIDATE_INT);
+            if ($from===false || $to===false || $from<1 || $to>60 || $from>$to) {
+                throw new InvalidArgumentException('Pilih rentang halaman Personal 1 sampai 60 yang berurutan. Muat ulang halaman bila pengaturan belum tersedia.');
+            }
+            if ($from!==1 || $to!==60) {
+                if (!$printed) throw new RuntimeException('Cetak sebagian hanya untuk item yang sudah dicetak. Untuk sesi aktif, gunakan Cetak pengganti saat pemeriksaan hasil.');
+                return self::replacementInput([
+                    'sheet_from'=>(int)ceil($from/2),'sheet_to'=>(int)ceil($to/2),
+                    'note'=>$input['replacement_note']??'Salah cetak',
+                ]);
+            }
+        }
+        if ($printed) throw new RuntimeException('Permintaan cetak ulang Personal belum memuat rentang pengganti yang jelas. Muat ulang halaman, pilih halaman di Pengaturan cetak item, lalu klik Cetak ulang.');
+        return null;
+    }
+
     private function replacement(int $sessionId): ?array
     {
         $stmt=$this->db->prepare('SELECT * FROM personal_manual_replacements WHERE session_id=? ORDER BY id DESC LIMIT 1');

@@ -4,6 +4,7 @@ require_once __DIR__.'/../src/PersonalManualPrint.php';
 require_once __DIR__.'/../src/Database.php';
 require_once __DIR__.'/../src/CourierPrintPolicy.php';
 require_once __DIR__.'/../src/PrintService.php';
+require_once __DIR__.'/../src/HostPathResolver.php';
 function checkManual(bool $condition,string $message):void { if(!$condition)throw new RuntimeException($message); }
 function rejectManual(callable $fn):void { try{$fn();}catch(RuntimeException|InvalidArgumentException){return;}throw new RuntimeException('Unexpectedly accepted invalid phase/state.'); }
 
@@ -30,6 +31,17 @@ checkManual(str_starts_with(PersonalManualPrint::settings('even',1,30,30),'60,ev
 checkManual(str_starts_with(PersonalManualPrint::settings('odd',1,9,10),'17,19,odd,'),'Middle-sheet offset is wrong.');
 foreach([[0,8],[9,8],[1,31]] as [$from,$to]) rejectManual(fn()=>PersonalManualPrint::settings('even',1,$from,$to));
 foreach([['sheet_from'=>1.5,'sheet_to'=>8,'note'=>'bad'],['sheet_from'=>1,'sheet_to'=>8,'note'=>' ']] as $bad) rejectManual(fn()=>PersonalManualPrint::replacementInput($bad));
+$legacy=PersonalManualPrint::orderReplacement(['page_from'=>1,'page_to'=>16,'copies'=>1,'manual_profile'=>true],true);
+checkManual($legacy===['sheet_from'=>1,'sheet_to'=>8,'note'=>'Salah cetak'],'Legacy page range was discarded instead of replacing eight sheets.');
+checkManual(str_starts_with(PersonalManualPrint::settings('even',1,$legacy['sheet_from'],$legacy['sheet_to']),'2,4,6,8,10,12,14,16,even,'),'Legacy request expanded to a full pack.');
+$middle=PersonalManualPrint::orderReplacement(['page_from'=>2,'page_to'=>3,'replacement_note'=>'Uji'],true);
+checkManual($middle===['sheet_from'=>1,'sheet_to'=>2,'note'=>'Uji'],'Legacy pages did not expand to complete sheet pairs.');
+checkManual(PersonalManualPrint::orderReplacement([],false)===null,'New full-pack printing was blocked.');
+checkManual(PersonalManualPrint::orderReplacement(['page_from'=>1,'page_to'=>60],false)===null,'Normal initial profile was blocked.');
+checkManual(PersonalManualPrint::orderReplacement(['replacement'=>['sheet_from'=>1,'sheet_to'=>30,'note'=>'Semua rusak']],true)['sheet_to']===30,'Explicit full-pack replacement was blocked.');
+foreach([[],['page_from'=>1,'page_to'=>60],['page_from'=>1,'page_to'=>0],['page_from'=>1.5,'page_to'=>16],['page_from'=>1,'page_to'=>61],['page_from'=>17,'page_to'=>16],['page_from'=>1],['replacement'=>'bad']] as $bad) rejectManual(fn()=>PersonalManualPrint::orderReplacement($bad,true));
+rejectManual(fn()=>PersonalManualPrint::orderReplacement(['page_from'=>1,'page_to'=>16],false));
+rejectManual(fn()=>PersonalManualPrint::orderReplacement(['replacement'=>$legacy],false));
 checkManual(PersonalManualPrint::workerUsesDeviceLock('wf5390'),'WF-C5390 must serialize session creation and claims.');
 checkManual(PersonalManualPrint::workerUsesDeviceLock('all'),'Legacy worker must honor the reservation.');
 foreach(['wf5790','brother','l3210','other'] as $group){
@@ -149,7 +161,23 @@ try {
     $settings=$db->query('SELECT print_settings FROM print_jobs WHERE id='.(int)$session['odd_job_id'])->fetchColumn();
     checkManual(str_starts_with($settings,'1,3,5,7,')&&str_contains($settings,',2x,'),'Phase 2 changed page order or copy count.');
     $service->action($real['session_id'],'cancel',$realEnqueue);
+    // Reproduce the old browser payload through the actual order-print entry point.
+    $db->exec("ALTER TABLE order_process ADD item_key VARCHAR(100) DEFAULT 'LCALPSH6', ADD model_sku VARCHAR(100) DEFAULT '', ADD item_sku VARCHAR(100) DEFAULT '', ADD item_name VARCHAR(100) DEFAULT '', ADD model_name VARCHAR(100) DEFAULT '', ADD qty INT DEFAULT 1, ADD status VARCHAR(30) DEFAULT 'COMPLETED'");
+    $db->exec('ALTER TABLE orders ADD raw_json TEXT NULL');
+    $db->exec('CREATE TEMPORARY TABLE data_mappings (sku_id VARCHAR(100) PRIMARY KEY)');
+    $db->exec("INSERT INTO data_mappings VALUES('LCALPSH6')");
+    $db->exec("UPDATE print_jobs SET status='completed' WHERE status='submitted'");
+    (new ReflectionProperty(PrintService::class,'pathResolver'))->setValue($printing,new HostPathResolver());
+    (new ReflectionProperty(PrintService::class,'settingsCache'))->setValue($printing,['visible'=>[PersonalManualPrint::PRINTER]]);
+    $beforeCount=(int)$db->query('SELECT COUNT(*) FROM print_jobs')->fetchColumn();
+    rejectManual(fn()=>$printing->queueOrderItem('',1,PersonalManualPrint::PRINTER,'test',['page_from'=>1,'page_to'=>60]));
+    checkManual((int)$db->query('SELECT COUNT(*) FROM print_jobs')->fetchColumn()===$beforeCount,'Ambiguous old reprint queued a full pack.');
+    $legacyJob=$printing->queueOrderItem('',1,PersonalManualPrint::PRINTER,'test',['page_from'=>1,'page_to'=>16,'copies'=>1,'parity'=>'even','manual_profile'=>true]);
+    $legacySettings=$db->query('SELECT print_settings FROM print_jobs WHERE id='.(int)$legacyJob['id'])->fetchColumn();
+    checkManual($legacySettings===PersonalManualPrint::settings('even',1,1,8),'Real legacy order request ignored pages 1-16.');
+    checkManual((int)$service->active()[0]['sheet_count']===8,'Legacy request did not persist eight replacement sheets.');
+    $service->action($legacyJob['session_id'],'cancel',$realEnqueue);
     echo "Personal manual: lock release, worker isolation, phase ordering, replacement ranges, duplicate requests, damage history, final QC and preserved completion passed.\n";
 } finally {
-    foreach(['orders','order_process','print_jobs','personal_manual_replacements','personal_manual_sessions'] as $table)$db->exec('DROP TEMPORARY TABLE '.$table);
+    foreach(['data_mappings','orders','order_process','print_jobs','personal_manual_replacements','personal_manual_sessions'] as $table)$db->exec('DROP TEMPORARY TABLE IF EXISTS '.$table);
 }

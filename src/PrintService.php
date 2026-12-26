@@ -231,8 +231,7 @@ final class PrintService
         if($printer===''||!in_array($printer,$this->configuredPrinters(),true))throw new RuntimeException('Printer tidak tersedia atau dinonaktifkan: '.($printer?:'(kosong)'));
         $mapping['printer']=$printer;$defaults=$this->normalizePrintOptions($mapping,[]);$defaults['copies']=max(1,(int)$line['qty'])*(int)$defaults['copies'];$options=$this->normalizePrintOptions($mapping,array_replace($defaults,$requestedOptions));$copies=(int)$options['copies'];
         if (PersonalManualPrint::matches($mapping)) {
-            $replacement=array_key_exists('replacement',$requestedOptions) ? PersonalManualPrint::replacementInput((array)$requestedOptions['replacement']) : null;
-            if ($replacement!==null && !(int)$line['printed']) throw new RuntimeException('Untuk item yang belum selesai, gunakan Cetak pengganti di pemeriksaan hasil sesi aktif.');
+            $replacement=PersonalManualPrint::orderReplacement($requestedOptions,(bool)$line['printed']);
             return $this->startPersonalManual('product',$orderSn,$lineId,(string)$mapping['file_path'],$printer,$copies,$user,$replacement);
         }
         $id=$this->insertJob('product',$orderSn,$lineId,(string)$mapping['file_path'],$printer,$this->productSettings($mapping,$copies,$options),$copies,$user);
