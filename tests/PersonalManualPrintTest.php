@@ -24,6 +24,12 @@ foreach(['even'=>range(2,60,2),'odd'=>range(1,59,2)] as $phase=>$pages){
 }
 rejectManual(fn()=>PersonalManualPrint::settings('all',1));
 rejectManual(fn()=>PersonalManualPrint::settings('even',0));
+checkManual(str_starts_with(PersonalManualPrint::settings('even',1,1,8),'2,4,6,8,10,12,14,16,even,'),'Replacement front range is wrong.');
+checkManual(str_starts_with(PersonalManualPrint::settings('odd',1,1,8),'1,3,5,7,9,11,13,15,odd,'),'Replacement lost blank page 1 or wrong back range.');
+checkManual(str_starts_with(PersonalManualPrint::settings('even',1,30,30),'60,even,'),'Last blank page missing.');
+checkManual(str_starts_with(PersonalManualPrint::settings('odd',1,9,10),'17,19,odd,'),'Middle-sheet offset is wrong.');
+foreach([[0,8],[9,8],[1,31]] as [$from,$to]) rejectManual(fn()=>PersonalManualPrint::settings('even',1,$from,$to));
+foreach([['sheet_from'=>1.5,'sheet_to'=>8,'note'=>'bad'],['sheet_from'=>1,'sheet_to'=>8,'note'=>' ']] as $bad) rejectManual(fn()=>PersonalManualPrint::replacementInput($bad));
 checkManual(PersonalManualPrint::workerUsesDeviceLock('wf5390'),'WF-C5390 must serialize session creation and claims.');
 checkManual(PersonalManualPrint::workerUsesDeviceLock('all'),'Legacy worker must honor the reservation.');
 foreach(['wf5790','brother','l3210','other'] as $group){
@@ -56,7 +62,7 @@ try {
 }
 // Connection-local tables isolate the tests from runtime jobs, sessions and orders.
 new PersonalManualPrint($db);
-foreach(['personal_manual_sessions','print_jobs'] as $table){
+foreach(['personal_manual_sessions','personal_manual_replacements','print_jobs'] as $table){
     $ddl=$db->query('SHOW CREATE TABLE '.$table)->fetch(PDO::FETCH_NUM)[1];
     $db->exec(str_replace('CREATE TABLE','CREATE TEMPORARY TABLE',$ddl));
 }
@@ -96,6 +102,41 @@ try {
     $db->exec("UPDATE print_jobs SET status='completed' WHERE status='submitted'");
     $next=$service->start($job,$enqueue);$service->action($next['session_id'],'cancel',$enqueue);
     checkManual(!$service->active(),'Cancelled session retained reservation.');
+    // Repair within the original inspection keeps its reservation and completes only after QC.
+    $db->exec('UPDATE order_process SET printed=0,printed_odd=0,printed_even=0,printed_at=NULL');
+    $repair=$service->start($job,$enqueue);$repairSid=$repair['session_id'];
+    $db->prepare("UPDATE print_jobs SET status='completed' WHERE id=?")->execute([$repair['id']]);$service->submitted($repair['id']);
+    $service->action($repairSid,'continue',$enqueue);$original=$service->active()[0];
+    $repairInput=['sheet_from'=>1,'sheet_to'=>8,'note'=>'Test: verkeerd om','previous_odd_job_id'=>$original['odd_job_id']];
+    rejectManual(fn()=>$service->action($repairSid,'replace',$enqueue,$repairInput,'tester'));
+    $db->prepare("UPDATE print_jobs SET status='completed' WHERE id=?")->execute([$original['odd_job_id']]);$service->submitted((int)$original['odd_job_id']);
+    $service->action($repairSid,'replace',$enqueue,$repairInput,'tester');
+    $current=$service->active()[0];$replacementEven=(int)$current['even_job_id'];
+    checkManual((int)$current['sheet_count']===8 && (int)$current['replacement']['complete_order']===1,'Repair metadata/count lost.');
+    checkManual((int)$db->query('SELECT printed FROM order_process')->fetchColumn()===0,'Repair marked order before final QC.');
+    $count=(int)$db->query('SELECT COUNT(*) FROM print_jobs')->fetchColumn();
+    $service->action($repairSid,'replace',$enqueue,$repairInput,'tester');
+    checkManual((int)$db->query('SELECT COUNT(*) FROM print_jobs')->fetchColumn()===$count,'Duplicate repair created another phase.');
+    rejectManual(fn()=>$service->action($repairSid,'finish',$enqueue));
+    checkManual(!PersonalManualPrint::allows($service->active(),['id'=>$original['even_job_id'],'printer'=>$job['printer']]),'Original phase bypassed repair reservation.');
+    $db->prepare("UPDATE print_jobs SET status='completed' WHERE id=?")->execute([$replacementEven]);$service->submitted($replacementEven);
+    $service->action($repairSid,'continue',$enqueue);$current=$service->active()[0];
+    $settings=$db->query('SELECT print_settings FROM print_jobs WHERE id='.(int)$current['odd_job_id'])->fetchColumn();
+    checkManual(str_starts_with($settings,'1,3,5,7,9,11,13,15,odd,')&&str_contains($settings,',1x,'),'Repair printed whole pack or multiple copies.');
+    $db->prepare("UPDATE print_jobs SET status='completed' WHERE id=?")->execute([$current['odd_job_id']]);$service->submitted((int)$current['odd_job_id']);
+    $service->action($repairSid,'finish',$enqueue);
+    checkManual((int)$db->query('SELECT printed FROM order_process')->fetchColumn()===1,'Repair QC failed to complete original pack.');
+    // A standalone replacement preserves the already completed order, including timestamps.
+    $db->exec('UPDATE order_process SET printed_at=123');
+    $standalone=$service->start($job,$enqueue,['sheet_from'=>30,'sheet_to'=>30,'note'=>'Last sheet']);
+    $db->prepare("UPDATE print_jobs SET status='completed' WHERE id=?")->execute([$standalone['id']]);$service->submitted($standalone['id']);
+    $service->action($standalone['session_id'],'continue',$enqueue);$current=$service->active()[0];
+    $db->prepare("UPDATE print_jobs SET status='completed' WHERE id=?")->execute([$current['odd_job_id']]);$service->submitted((int)$current['odd_job_id']);
+    $service->action($standalone['session_id'],'finish',$enqueue);
+    checkManual((int)$db->query('SELECT printed_at FROM order_process')->fetchColumn()===123,'Standalone repair altered original completion.');
+    checkManual((int)$db->query('SELECT COUNT(*) FROM personal_manual_replacements')->fetchColumn()===2,'Waste history not retained.');
+    $history=$service->replacementHistory();
+    checkManual(count($history)===2 && (int)$history[1]['damaged_sheets']===8 && $history[1]['status']==='completed','Finished replacement history/count incorrect.');
     // Exercise the real PrintService deduplication, not just the test enqueue callback.
     $printing=(new ReflectionClass(PrintService::class))->newInstanceWithoutConstructor();
     (new ReflectionProperty(PrintService::class,'db'))->setValue($printing,$db);
@@ -108,7 +149,7 @@ try {
     $settings=$db->query('SELECT print_settings FROM print_jobs WHERE id='.(int)$session['odd_job_id'])->fetchColumn();
     checkManual(str_starts_with($settings,'1,3,5,7,')&&str_contains($settings,',2x,'),'Phase 2 changed page order or copy count.');
     $service->action($real['session_id'],'cancel',$realEnqueue);
-    echo "Personal manual: reconnect lock release, worker isolation, phase ordering, persistent pause, duplicate continuation, final marking and cancellation passed.\n";
+    echo "Personal manual: lock release, worker isolation, phase ordering, replacement ranges, duplicate requests, damage history, final QC and preserved completion passed.\n";
 } finally {
-    foreach(['orders','order_process','print_jobs','personal_manual_sessions'] as $table)$db->exec('DROP TEMPORARY TABLE '.$table);
+    foreach(['orders','order_process','print_jobs','personal_manual_replacements','personal_manual_sessions'] as $table)$db->exec('DROP TEMPORARY TABLE '.$table);
 }

@@ -65,6 +65,30 @@ reconnect while a statement retains the old connection, using connection-local
 temporary tables. The native helper supports `-Paper Personal -ValidateOnly`
 for a driver check that submits no print job.
 
+## Partial replacement after a misprint
+
+At the final inspection in Printer Job, **Cetak pengganti** accepts physical
+sheet numbers 1–30 and a required reason. Wait for both original phase jobs
+to finish in the printer queue first. For sheets 1–8, load eight new sheets:
+the app prints `2,4,6,8,10,12,14,16`, pauses for the normal stack flip, then
+prints `1,3,5,7,9,11,13,15`. Blank pages remain in the sequence. Keep the good
+output separate and assemble the complete pack before confirming completion.
+Each replacement applies to one pack, even when the original run had multiple
+copies. Repeat for another damaged pack if necessary.
+
+The existing session and printer reservation stay active throughout repair.
+The original phase IDs, damaged sheet range, reason, operator and time are
+retained in `personal_manual_replacements`; Printer Job shows the latest 20
+records. Repeat requests for the same inspection reuse the recorded repair.
+Further damaged sheets can be replaced again at the next inspection.
+
+Already printed order items also have **Cetak pengganti** beside their Personal
+print instructions. This starts a separate two-phase replacement session linked
+to the order line, preserving the original printed flags and completion time.
+Partial replacements cannot start a previously unprinted order as a full pack.
+No inventory quantities are added for replacement sheets. Cancellation retains
+the damage record; the history describes the session status as well.
+
 ## LWEKA6PSH6 weekly layout
 
 LWEKA6PSH6 uses the same 95 x 171 mm, 30-sheet manual workflow. Its uploaded

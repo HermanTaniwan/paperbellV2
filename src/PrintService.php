@@ -230,7 +230,11 @@ final class PrintService
         $defaultPrinter=$this->resolveMappedPrinter((string)$mapping['printer']);$printer=trim($printer!==''?$printer:$defaultPrinter);
         if($printer===''||!in_array($printer,$this->configuredPrinters(),true))throw new RuntimeException('Printer tidak tersedia atau dinonaktifkan: '.($printer?:'(kosong)'));
         $mapping['printer']=$printer;$defaults=$this->normalizePrintOptions($mapping,[]);$defaults['copies']=max(1,(int)$line['qty'])*(int)$defaults['copies'];$options=$this->normalizePrintOptions($mapping,array_replace($defaults,$requestedOptions));$copies=(int)$options['copies'];
-        if (PersonalManualPrint::matches($mapping)) return $this->startPersonalManual('product',$orderSn,$lineId,(string)$mapping['file_path'],$printer,$copies,$user);
+        if (PersonalManualPrint::matches($mapping)) {
+            $replacement=array_key_exists('replacement',$requestedOptions) ? PersonalManualPrint::replacementInput((array)$requestedOptions['replacement']) : null;
+            if ($replacement!==null && !(int)$line['printed']) throw new RuntimeException('Untuk item yang belum selesai, gunakan Cetak pengganti di pemeriksaan hasil sesi aktif.');
+            return $this->startPersonalManual('product',$orderSn,$lineId,(string)$mapping['file_path'],$printer,$copies,$user,$replacement);
+        }
         $id=$this->insertJob('product',$orderSn,$lineId,(string)$mapping['file_path'],$printer,$this->productSettings($mapping,$copies,$options),$copies,$user);
         return ['ok'=>true,'id'=>$id,'copies'=>$copies,'printer'=>$printer,'options'=>$options];
     }
@@ -297,10 +301,10 @@ final class PrintService
         return['ok'=>true,'id'=>$id,'copies'=>$copies,'printer'=>$printer,'options'=>$options];
     }
 
-    private function startPersonalManual(string $type,string $sn,?int $lineId,string $file,string $printer,int $copies,string $user): array
+    private function startPersonalManual(string $type,string $sn,?int $lineId,string $file,string $printer,int $copies,string $user,?array $replacement=null): array
     {
         $session=new PersonalManualPrint($this->db);
-        return $session->start(['job_type'=>$type,'order_sn'=>$sn,'order_process_id'=>$lineId,'file_path'=>$file,'printer'=>$printer,'copies'=>$copies,'created_by'=>$user],$this->personalEnqueue());
+        return $session->start(['job_type'=>$type,'order_sn'=>$sn,'order_process_id'=>$lineId,'file_path'=>$file,'printer'=>$printer,'copies'=>$copies,'created_by'=>$user],$this->personalEnqueue(),$replacement);
     }
 
     private function personalEnqueue(): Closure
@@ -308,9 +312,9 @@ final class PrintService
         return fn(array $job,string $settings):int => $this->insertJob($job['job_type'],$job['order_sn'],$job['order_process_id'] !== null ? (int)$job['order_process_id'] : null,$job['file_path'],$job['printer'],$settings,(int)$job['copies'],$job['created_by']);
     }
 
-    public function personalManualAction(int $id,string $action): array
+    public function personalManualAction(int $id,string $action,array $input=[],string $user=''): array
     {
-        return (new PersonalManualPrint($this->db))->action($id,$action,$this->personalEnqueue());
+        return (new PersonalManualPrint($this->db))->action($id,$action,$this->personalEnqueue(),$input,$user);
     }
 
     private function insertJob(string $type,string $sn,?int $lineId,string $file,string $printer,string $settings,int $copies,string $user): int

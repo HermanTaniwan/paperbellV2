@@ -1,0 +1,46 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+let app;
+const confirmations = [];
+vm.runInNewContext(fs.readFileSync('assets/app.js', 'utf8'), {
+  Vue: { createApp(options) { app = options; return { mount() {} }; } },
+  window: { confirm(message) { confirmations.push(message); return true; } },
+  document: { addEventListener() {} },
+});
+async function main() {
+  const calls = [];
+  const context = Object.assign({}, app.methods, {
+    personalReplacement: {}, queueActionKey: '', pageData: { items: [] }, view: 'orders',
+    notify() {}, openQueuePanel() {}, async loadQueueWidget() {},
+    async confirmOrderNote() { return true; }, stopBlockedCourierPrint() { return false; },
+    async api(action, options) { calls.push({ action, body: options.body }); return {}; },
+  });
+  const session = { id: 10, status: 'waiting_check', odd_job_id: 102 };
+  context.openPersonalReplacement(session);
+  await context.submitPersonalReplacement();
+  assert.equal(calls[0].action, 'personal_manual_action');
+  assert.equal(calls[0].body.previous_odd_job_id, 102);
+  assert.equal(calls[0].body.sheet_from, 1);
+  assert.equal(calls[0].body.sheet_to, 8);
+  assert.match(confirmations[0], /8 lembar BARU/);
+  assert.match(confirmations[0], /halaman 1-16/);
+  assert.equal(context.personalReplacement.open, false);
+  context.openPersonalReplacement(null, { id: 3, order_sn: 'TEST', selected_printer: 'Personal' });
+  await context.submitPersonalReplacement();
+  assert.equal(calls[1].action, 'print_order_item');
+  assert.equal(calls[1].body.line_id, 3);
+  assert.equal(calls[1].body.settings.replacement.sheet_to, 8);
+  for (const [from, to] of [[0, 8], [8, 7], [1, 31], [1.5, 8]]) {
+    context.openPersonalReplacement(session);
+    Object.assign(context.personalReplacement, { sheet_from: from, sheet_to: to });
+    await context.submitPersonalReplacement();
+  }
+  assert.equal(calls.length, 2, 'Invalid ranges reached the API');
+  context.openPersonalReplacement(session);
+  context.personalReplacement.busy = true;
+  await context.submitPersonalReplacement();
+  assert.equal(calls.length, 2, 'Double submission reached the API');
+  console.log('Personal replacement: repair request, standalone request, page preview, range validation and submission guard passed.');
+}
+main().catch(error => { console.error(error); process.exitCode = 1; });

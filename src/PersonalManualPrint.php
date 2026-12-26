@@ -12,12 +12,15 @@ final class PersonalManualPrint
         return in_array(strtoupper(trim((string)($mapping['sku_id'] ?? ''))), ['LCALPSH6','LWEKA6PSH6'], true);
     }
 
-    public static function settings(string $phase, int $copies): string
+    public static function settings(string $phase, int $copies, int $sheetFrom = 1, int $sheetTo = 30): string
     {
         if (!in_array($phase, ['even','odd'], true) || $copies < 1 || $copies > 99) {
             throw new InvalidArgumentException('Fase atau jumlah pak cetak manual tidak valid.');
         }
-        return implode(',', range($phase === 'even' ? 2 : 1, 60, 2))
+        if ($sheetFrom < 1 || $sheetTo > 30 || $sheetFrom > $sheetTo) {
+            throw new InvalidArgumentException('Rentang lembar harus 1 sampai 30 dan berurutan.');
+        }
+        return implode(',', range(2*$sheetFrom-($phase === 'odd' ? 1 : 0), 2*$sheetTo-($phase === 'odd' ? 1 : 0), 2))
             .','.$phase.',bin=261,noscale,simplex,color,'.$copies.'x,'.self::MARKER.',paper=PERSONAL';
     }
 
@@ -57,11 +60,47 @@ final class PersonalManualPrint
             created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL,
             INDEX ix_personal_session_status(status), INDEX ix_personal_session_line(order_process_id)
         ) ENGINE=InnoDB");
+        $db->exec("CREATE TABLE IF NOT EXISTS personal_manual_replacements (
+            id BIGINT AUTO_INCREMENT PRIMARY KEY, session_id BIGINT NOT NULL,
+            sheet_from INT NOT NULL, sheet_to INT NOT NULL, note VARCHAR(255) NOT NULL,
+            previous_even_job_id BIGINT NULL, previous_odd_job_id BIGINT NULL,
+            complete_order TINYINT NOT NULL DEFAULT 0,
+            created_by VARCHAR(100) NOT NULL, created_at BIGINT NOT NULL,
+            INDEX ix_personal_replacement_session(session_id,id),
+            UNIQUE KEY ux_personal_replacement_request(session_id,previous_odd_job_id)
+        ) ENGINE=InnoDB");
+    }
+
+    public static function replacementInput(array $input): array
+    {
+        $from=filter_var($input['sheet_from']??null,FILTER_VALIDATE_INT);
+        $to=filter_var($input['sheet_to']??null,FILTER_VALIDATE_INT);
+        if ($from===false || $to===false) throw new InvalidArgumentException('Isi nomor lembar berupa bilangan bulat.');
+        self::settings('even',1,$from,$to);
+        $note=trim((string)($input['note']??''));
+        if ($note==='' || mb_strlen($note)>255) throw new InvalidArgumentException('Isi alasan salah cetak, maksimal 255 karakter.');
+        return ['sheet_from'=>$from,'sheet_to'=>$to,'note'=>$note];
+    }
+
+    private function replacement(int $sessionId): ?array
+    {
+        $stmt=$this->db->prepare('SELECT * FROM personal_manual_replacements WHERE session_id=? ORDER BY id DESC LIMIT 1');
+        $stmt->execute([$sessionId]);return $stmt->fetch() ?: null;
+    }
+
+    private function recordReplacement(int $sessionId,array $r,string $user,?int $even=null,?int $odd=null,bool $complete=false): void
+    {
+        $this->db->prepare('INSERT INTO personal_manual_replacements(session_id,sheet_from,sheet_to,note,previous_even_job_id,previous_odd_job_id,complete_order,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?)')
+            ->execute([$sessionId,$r['sheet_from'],$r['sheet_to'],$r['note'],$even,$odd,(int)$complete,$user,time()]);
     }
 
     /** Enqueue is supplied by PrintService so its existing duplicate protection is retained. */
-    public function start(array $job, callable $enqueue): array
+    public function start(array $job, callable $enqueue, ?array $replacement = null): array
     {
+        if ($replacement !== null) {
+            $replacement=self::replacementInput($replacement);
+            $job['copies']=1;
+        }
         if ($job['printer'] !== self::PRINTER) throw new InvalidArgumentException('Personal 30 lembar memakai '.self::PRINTER.'.');
         self::settings('even', (int)$job['copies']);
         $lock = $this->db->prepare('SELECT GET_LOCK(?,5)');
@@ -78,7 +117,8 @@ final class PersonalManualPrint
             $stmt = $this->db->prepare("INSERT INTO personal_manual_sessions(order_process_id,order_sn,job_type,file_path,printer,copies,status,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,'even_queued',?,?,?)");
             $stmt->execute([$job['order_process_id'],$job['order_sn'],$job['job_type'],$job['file_path'],$job['printer'],$job['copies'],$job['created_by'],time(),time()]);
             $sessionId = (int)$this->db->lastInsertId();
-            $id = $enqueue($job, self::settings('even', (int)$job['copies']));
+            if ($replacement !== null) $this->recordReplacement($sessionId,$replacement,$job['created_by']);
+            $id = $enqueue($job, self::settings('even', (int)$job['copies'], $replacement['sheet_from']??1, $replacement['sheet_to']??30));
             $this->db->prepare('UPDATE personal_manual_sessions SET even_job_id=? WHERE id=?')->execute([$id,$sessionId]);
             $this->db->commit();
             return ['ok'=>true,'id'=>$id,'session_id'=>$sessionId,'copies'=>(int)$job['copies'],'printer'=>$job['printer']];
@@ -92,13 +132,26 @@ final class PersonalManualPrint
 
     public function active(): array
     {
-        return $this->db->query("SELECT s.*,e.status even_status,o.status odd_status
+        $sessions=$this->db->query("SELECT s.*,e.status even_status,o.status odd_status
             FROM personal_manual_sessions s LEFT JOIN print_jobs e ON e.id=s.even_job_id
             LEFT JOIN print_jobs o ON o.id=s.odd_job_id
             WHERE s.status NOT IN ('completed','cancelled') ORDER BY s.id")->fetchAll();
+        foreach ($sessions as &$s) {
+            $s['replacement']=$this->replacement((int)$s['id']);
+            $s['sheet_count']=$s['replacement'] ? (int)$s['replacement']['sheet_to']-(int)$s['replacement']['sheet_from']+1 : 30*(int)$s['copies'];
+        }
+        return $sessions;
     }
 
-    public function action(int $id, string $action, callable $enqueue): array
+    public function replacementHistory(): array
+    {
+        return $this->db->query("SELECT r.id,r.session_id,r.sheet_from,r.sheet_to,r.note,r.created_by,r.created_at,
+            s.order_sn,s.status,(r.sheet_to-r.sheet_from+1) AS damaged_sheets
+            FROM personal_manual_replacements r JOIN personal_manual_sessions s ON s.id=r.session_id
+            ORDER BY r.id DESC LIMIT 20")->fetchAll();
+    }
+
+    public function action(int $id, string $action, callable $enqueue, array $input = [], string $user = ''): array
     {
         $this->db->beginTransaction();
         try {
@@ -106,6 +159,25 @@ final class PersonalManualPrint
             $stmt->execute([$id]);$s=$stmt->fetch();
             if (!$s) throw new RuntimeException('Sesi cetak manual tidak ditemukan.');
             if (in_array($s['status'],['completed','cancelled'],true)) throw new RuntimeException('Sesi ini sudah ditutup.');
+            $replacement=$this->replacement($id);
+            if ($action === 'replace') {
+                $r=self::replacementInput($input);
+                $previousOdd=(int)($input['previous_odd_job_id']??0);
+                if ($previousOdd<1) throw new InvalidArgumentException('Muat ulang sesi sebelum mencetak pengganti.');
+                $repeat=$this->db->prepare('SELECT id FROM personal_manual_replacements WHERE session_id=? AND previous_odd_job_id=?');
+                $repeat->execute([$id,$previousOdd]);
+                if ($repeat->fetchColumn()) { $this->db->commit();return ['ok'=>true]; }
+                if ($s['status']!=='waiting_check' || (int)$s['odd_job_id']!==$previousOdd) throw new RuntimeException('Cetak pengganti hanya tersedia saat pemeriksaan hasil. Muat ulang sesi.');
+                $phases=$this->db->prepare('SELECT status FROM print_jobs WHERE id IN (?,?) FOR UPDATE');
+                $phases->execute([$s['even_job_id'],$s['odd_job_id']]);$statuses=$phases->fetchAll(PDO::FETCH_COLUMN);
+                if (count($statuses)!==2 || array_diff($statuses,['completed'])) throw new RuntimeException('Tunggu kedua job selesai di antrean printer sebelum mencetak pengganti.');
+                if ($s['order_sn']!=='') CourierPrintPolicy::assertOrderAllowed($this->db,$s['order_sn']);
+                $this->recordReplacement($id,$r,$user,(int)$s['even_job_id'],$previousOdd,$replacement ? (bool)$replacement['complete_order'] : true);
+                $s['copies']=1;$s['created_by']=$user;
+                $jobId=$enqueue($s,self::settings('even',1,$r['sheet_from'],$r['sheet_to']));
+                $this->db->prepare("UPDATE personal_manual_sessions SET even_job_id=?,odd_job_id=NULL,status='even_queued',updated_at=? WHERE id=?")->execute([$jobId,time(),$id]);
+                $this->db->commit();return ['ok'=>true,'id'=>$jobId];
+            }
             if ($action === 'continue' && $s['odd_job_id']) {
                 $this->db->commit();return ['ok'=>true,'id'=>(int)$s['odd_job_id']];
             }
@@ -114,12 +186,13 @@ final class PersonalManualPrint
             if ($action === 'continue') {
                 if (!in_array($jobStatus,['submitted','completed'],true)) throw new RuntimeException('Fase 1 belum dikirim. Periksa job fase 1 terlebih dahulu.');
                 if ($s['order_sn'] !== '') CourierPrintPolicy::assertOrderAllowed($this->db,$s['order_sn']);
-                $jobId=$enqueue($s,self::settings('odd',(int)$s['copies']));
+                if ($replacement) $s['copies']=1;
+                $jobId=$enqueue($s,self::settings('odd',(int)$s['copies'],(int)($replacement['sheet_from']??1),(int)($replacement['sheet_to']??30)));
                 $this->db->prepare("UPDATE personal_manual_sessions SET odd_job_id=?,status='odd_queued',updated_at=? WHERE id=?")->execute([$jobId,time(),$id]);
             } elseif ($action === 'finish') {
                 if (!$s['odd_job_id'] || !in_array($jobStatus,['submitted','completed'],true)) throw new RuntimeException('Fase 2 belum dikirim.');
                 $this->db->prepare("UPDATE personal_manual_sessions SET status='completed',updated_at=? WHERE id=?")->execute([time(),$id]);
-                if ($s['order_process_id']) {
+                if ($s['order_process_id'] && (!$replacement || $replacement['complete_order'])) {
                     $this->db->prepare('UPDATE order_process SET printed=1,printed_odd=1,printed_even=1,printed_at=? WHERE id=?')->execute([time(),$s['order_process_id']]);
                     $this->db->prepare('UPDATE orders o SET unprinted_lines=(SELECT COUNT(*) FROM order_process p WHERE p.order_sn=o.order_sn AND p.printed=0),last_printed_at=? WHERE order_sn=?')->execute([time(),$s['order_sn']]);
                 }

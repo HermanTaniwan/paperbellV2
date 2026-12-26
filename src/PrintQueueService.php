@@ -63,6 +63,7 @@ final class PrintQueueService
         return[
             'items'=>$jobs,
             'manualSessions'=>(new PersonalManualPrint($this->db))->active(),
+            'personalReplacementHistory'=>(new PersonalManualPrint($this->db))->replacementHistory(),
             'spooler'=>$spooler['jobs'],
             'printers'=>$spooler['printers'],
             'spoolerAvailable'=>$spooler['available'],

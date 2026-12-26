@@ -34,7 +34,7 @@ header('Pragma: no-cache');
   <link rel="stylesheet" href="assets/analytics-comparison.css?v=2">
   <link rel="stylesheet" href="assets/stock-management.css?v=3">
   <link rel="stylesheet" href="assets/stock-management-fix.css?v=5">
-  <link rel="stylesheet" href="assets/personal-manual.css?v=1">
+  <link rel="stylesheet" href="assets/personal-manual.css?v=2">
 </head>
 <body>
 <script>
@@ -635,7 +635,7 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
 <button v-if="!line.printed&&line.has_inventory" class="ghost inventory-use-button" :disabled="isCancelledOrder(row)||line.inventoryUsing" :title="'Sesuai varian: '+line.inventory_ready_qty+'; belum dilubangi: '+line.inventory_unpunched_qty" @click="useInventory(line)">{{line.inventoryUsing?'Memproses…':('Gunakan inventory ('+line.inventory_qty+')')}}</button>
 <small v-if="!line.printed&&line.inventory_unpunched_qty>0">{{line.inventory_ready_qty}} pak sesuai varian + {{line.inventory_unpunched_qty}} pak belum dilubangi (stok bersama)</small>
 </div>
-<div v-if="line.print_options.manual_profile" class="personal-manual-note"><span>Cetak manual 2 tahap <span class="personal-manual-meta">· Personal 95 × 171 mm</span></span><button v-if="manualSession(line)" class="ghost" @click="openQueuePanel">Lihat sesi</button></div>
+<div v-if="line.print_options.manual_profile" class="personal-manual-note"><span>Cetak manual 2 tahap <span class="personal-manual-meta">· Personal 95 × 171 mm</span></span><button v-if="manualSession(line)" class="ghost" @click="openQueuePanel">Lihat sesi</button><button v-else-if="line.printed" class="ghost" :disabled="isCourierPrintBlocked(row)||!line.print_ready||!line.selected_printer||itemPrintActive(line)" @click="openPersonalReplacement(null,line)">Cetak pengganti</button></div>
 <details v-if="!line.print_options.manual_profile" class="advanced-print inline-advanced">
 <summary>Pengaturan cetak item</summary>
 <div class="print-options-grid">
@@ -1477,10 +1477,11 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
 
           <p v-if="queueWidgetError" class="printer-incident-message" role="alert">{{queueWidgetError}} Status antrean belum diperbarui.</p>
           <article v-for="s in (queueData.manualSessions||[])" :key="'manual-'+s.id" class="panel personal-manual-session">
-            <div class="personal-manual-heading"><h3>Cetak manual #{{s.id}}</h3><span>{{30*Number(s.copies)}} lembar</span></div>
+            <div class="personal-manual-heading"><h3>{{s.replacement?'Cetak pengganti':'Cetak manual'}} #{{s.id}}</h3><span>{{s.sheet_count||30*Number(s.copies)}} lembar</span></div>
+            <p v-if="s.replacement" class="personal-manual-prompt">Pengganti lembar {{s.replacement.sheet_from}}–{{s.replacement.sheet_to}} (halaman {{2*Number(s.replacement.sheet_from)-1}}–{{2*Number(s.replacement.sheet_to)}}). {{s.sheet_count}} lembar rusak dicatat: {{s.replacement.note}}. Gunakan kertas baru, pisahkan hasil yang masih bagus.</p>
             <p class="personal-manual-status">{{manualStatus(s)}}</p>
             <p v-if="s.status==='waiting_flip'" class="personal-manual-prompt">Setelah semua kertas keluar, balik seluruh tumpukan kiri–kanan, lalu masukkan kembali.</p>
-            <p v-if="s.status==='waiting_check'" class="personal-manual-prompt">Periksa urutan 1–60 per pak; halaman awal dan akhir kosong.</p>
+            <p v-if="s.status==='waiting_check'" class="personal-manual-prompt">{{s.replacement?'Periksa hasil pengganti, lalu gabungkan dengan lembar yang masih bagus. Periksa seluruh pak sebelum selesai.':'Periksa urutan 1–60 per pak; halaman awal dan akhir kosong.'}}</p>
             <p v-if="['failed','cancelled'].includes(s.odd_job_id?s.odd_status:s.even_status)" class="personal-manual-prompt">Periksa printer. Coba ulang lewat job terkait.</p>
             <details class="personal-manual-details">
               <summary>Detail &amp; panduan</summary>
@@ -1490,9 +1491,15 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
             </details>
             <div class="personal-manual-actions">
               <button v-if="s.status==='waiting_flip'&&['submitted','completed'].includes(s.even_status)" :disabled="!!queueActionKey" @click="manualSessionAction(s,'continue')">Sudah dibalik · lanjut</button>
+              <button v-if="s.status==='waiting_check'" class="ghost" :disabled="!!queueActionKey||s.even_status!=='completed'||s.odd_status!=='completed'" @click="openPersonalReplacement(s)">Cetak pengganti</button>
+              <small v-if="s.status==='waiting_check'&&(s.even_status!=='completed'||s.odd_status!=='completed')">Cetak pengganti tersedia setelah kedua job selesai di antrean printer.</small>
               <button v-if="s.status==='waiting_check'&&['submitted','completed'].includes(s.odd_status)" :disabled="!!queueActionKey" @click="manualSessionAction(s,'finish')">Hasil sesuai · selesai</button>
               <button class="ghost" :disabled="!!queueActionKey" @click="manualSessionAction(s,'cancel')">Batalkan</button>
             </div>
+          <details v-if="queueData.personalReplacementHistory?.length" class="personal-manual-details">
+            <summary>Riwayat penggantian Personal (20 terakhir)</summary>
+            <p v-for="r in queueData.personalReplacementHistory" :key="r.id">{{timeText(r.created_at)}} · {{r.order_sn||'Mapping'}} · sesi #{{r.session_id}} · lembar {{r.sheet_from}}–{{r.sheet_to}} · {{r.damaged_sheets}} lembar rusak · {{r.note}} · {{r.created_by}} · {{manualStatus(r)}}</p>
+          </details>
           </article>
           <div v-if="queueData.printerUsage" class="usage-queue-summary" :class="{'usage-check':queueData.printerUsage.needs_check}">
             <div class="usage-queue-head"><b>WF-C5390</b><button type="button" class="link" @click="closeQueuePanel();go('printers')">Detail</button></div>
@@ -1601,6 +1608,19 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
             </div>
           </div>
         </section>
+      </div>
+      <div v-if="personalReplacement.open" class="modal-backdrop personal-replacement-modal" @click.self="!personalReplacement.busy&&(personalReplacement.open=false)">
+        <form class="modal-card manual-order-modal" role="dialog" aria-modal="true" aria-labelledby="replacement-title" @submit.prevent="submitPersonalReplacement">
+          <div class="modal-head"><div><span class="eyebrow">PERSONAL 30 LEMBAR</span><h2 id="replacement-title">Cetak pengganti</h2><p>{{personalReplacement.line?.mapping_sku_id||personalReplacement.line?.item_key||personalReplacement.session?.order_sn||'Sesi manual'}} · satu pak per penggantian</p></div><button type="button" class="icon-button" aria-label="Tutup" :disabled="personalReplacement.busy" @click="personalReplacement.open=false">×</button></div>
+          <div class="manual-order-body">
+            <p>Pilih nomor lembar fisik yang rusak. Setiap lembar berisi dua halaman; hasil yang masih bagus tetap dipakai.</p>
+            <div class="mapping-pdf-settings"><label>Lembar awal<input type="number" min="1" max="30" step="1" required v-model.number="personalReplacement.sheet_from" :disabled="personalReplacement.busy"></label><label>Lembar akhir<input type="number" :min="personalReplacement.sheet_from||1" max="30" step="1" required v-model.number="personalReplacement.sheet_to" :disabled="personalReplacement.busy"></label></div>
+            <p v-if="personalReplacement.sheet_from>=1&&personalReplacement.sheet_to>=personalReplacement.sheet_from&&personalReplacement.sheet_to<=30"><b>{{personalReplacement.sheet_to-personalReplacement.sheet_from+1}} lembar baru</b> · halaman {{2*personalReplacement.sheet_from-1}}–{{2*personalReplacement.sheet_to}}. Fase genap → balik tumpukan → fase ganjil. Halaman kosong tetap ikut.</p>
+            <label>Alasan salah cetak<input required maxlength="255" v-model.trim="personalReplacement.note" :disabled="personalReplacement.busy" placeholder="Contoh: salah orientasi 8 lembar awal"></label>
+            <p class="muted">Jumlah lembar rusak dan alasan disimpan di riwayat penggantian. Hasil akhirnya tetap satu pak. Siapkan hanya kertas pengganti di tray atas WF-C5390 Custom Color.</p>
+          </div>
+          <div class="manual-order-footer"><button type="button" class="ghost" :disabled="personalReplacement.busy" @click="personalReplacement.open=false">Batal</button><button type="submit" :disabled="personalReplacement.busy||!!queueActionKey">{{personalReplacement.busy?'Mengantre…':'Mulai fase genap'}}</button></div>
+        </form>
       </div>
 
       <div v-if="orderNoteDialog" class="modal-backdrop" @click.self="closeOrderNote()">
@@ -1773,7 +1793,7 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
 <script src="assets/product-traffic.js?v=3"></script>
 <script src="assets/boost-history.js?v=1"></script>
 <script src="assets/instagram-reels.js?v=1"></script>
-<script src="assets/app.js?v=189">
+<script src="assets/app.js?v=190">
 </script>
 </body>
 </html>
