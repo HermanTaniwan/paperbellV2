@@ -41,6 +41,28 @@ async function main() {
   context.personalReplacement.busy = true;
   await context.submitPersonalReplacement();
   assert.equal(calls.length, 2, 'Double submission reached the API');
+  context.filter = 'printed';
+  context.queueData = { items: [], manualSessions: [] };
+  context.pendingPrintItems = {};
+  const line = { id: 4, printed: true, order_sn: 'TEST', selected_printer: 'Personal', print_options: { manual_profile: true, page_from: 1, page_to: 16 } };
+  context.personalReplacement.open = false;
+  await context.printItem(line);
+  assert.equal(calls[2].action, 'print_order_item');
+  assert.equal(calls[2].body.settings.replacement.sheet_from, 1);
+  assert.equal(calls[2].body.settings.replacement.sheet_to, 8);
+  assert.equal(context.personalReplacement.open, false, 'Inline reprint opened another form');
+  assert.equal(line.queueing, false);
+  line.print_options.page_from = 2;
+  line.print_options.page_to = 3;
+  await context.printItem(line);
+  assert.equal(calls[3].body.settings.replacement.sheet_from, 1);
+  assert.equal(calls[3].body.settings.replacement.sheet_to, 2);
+  assert.match(confirmations.at(-1), /halaman 1-4/);
+  for (const [from, to] of [[0, 16], [1, 61], [17, 16], [1.5, 16]]) {
+    Object.assign(line.print_options, { page_from: from, page_to: to });
+    await context.printItem(line);
+  }
+  assert.equal(calls.length, 4, 'Invalid inline pages reached the API');
   console.log('Personal replacement: repair request, standalone request, page preview, range validation and submission guard passed.');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

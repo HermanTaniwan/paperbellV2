@@ -630,12 +630,21 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
 <small v-if="!line.printer_available&&line.default_printer" class="text-warning">Default mapping tidak tersedia</small>
 </label>
 <div class="inline-item-actions">
-<button class="inline-print-button" :class="{ghost:line.printed}" :disabled="isCourierPrintBlocked(row)||!line.print_ready||!line.selected_printer||itemPrintActive(line)" @click="printItem(line)">{{line.queueing?'Mengantre…':(itemPrintActive(line)?'Dalam antrean…':(line.print_options.manual_profile?(manualSession(line)?'Lihat sesi manual':'Mulai cetak manual'):(line.printed?'Cetak ulang':'Cetak item')))}}</button>
+<button class="inline-print-button" :class="{ghost:line.printed}" :disabled="isCourierPrintBlocked(row)||!line.print_ready||!line.selected_printer||itemPrintActive(line)" @click="printItem(line)">{{line.queueing?'Mengantre…':(itemPrintActive(line)?'Dalam antrean…':(line.print_options.manual_profile?(manualSession(line)?'Lihat sesi manual':(line.printed&&filter==='printed'?'Cetak ulang':'Mulai cetak manual')):(line.printed?'Cetak ulang':'Cetak item')))}}</button>
 <button class="ghost mark-printed-button" :class="{revert:line.printed}" :disabled="isCancelledOrder(row)||line.marking_printed" @click="setOrderItemPrinted(line,!line.printed)">{{line.marking_printed?'Menyimpan…':(line.printed?'Belum tercetak':'Sudah dicetak')}}</button>
 <button v-if="!line.printed&&line.has_inventory" class="ghost inventory-use-button" :disabled="isCancelledOrder(row)||line.inventoryUsing" :title="'Sesuai varian: '+line.inventory_ready_qty+'; belum dilubangi: '+line.inventory_unpunched_qty" @click="useInventory(line)">{{line.inventoryUsing?'Memproses…':('Gunakan inventory ('+line.inventory_qty+')')}}</button>
 <small v-if="!line.printed&&line.inventory_unpunched_qty>0">{{line.inventory_ready_qty}} pak sesuai varian + {{line.inventory_unpunched_qty}} pak belum dilubangi (stok bersama)</small>
 </div>
-<div v-if="line.print_options.manual_profile" class="personal-manual-note"><span>Cetak manual 2 tahap <span class="personal-manual-meta">· Personal 95 × 171 mm</span></span><button v-if="manualSession(line)" class="ghost" @click="openQueuePanel">Lihat sesi</button><button v-else-if="line.printed" class="ghost" :disabled="isCourierPrintBlocked(row)||!line.print_ready||!line.selected_printer||itemPrintActive(line)" @click="openPersonalReplacement(null,line)">Cetak pengganti</button></div>
+<div v-if="line.print_options.manual_profile" class="personal-manual-note"><span>Cetak manual 2 tahap <span class="personal-manual-meta">· Personal 95 × 171 mm</span></span><button v-if="manualSession(line)" class="ghost" @click="openQueuePanel">Lihat sesi</button></div>
+<details v-if="line.print_options.manual_profile&&line.printed&&filter==='printed'" class="advanced-print inline-advanced">
+<summary>Pengaturan cetak item</summary>
+<div class="print-options-grid">
+<label>Halaman dari<input type="number" min="1" max="60" step="1" v-model.number="line.print_options.page_from" :disabled="itemPrintActive(line)"></label>
+<label>Sampai<input type="number" min="1" max="60" step="1" v-model.number="line.print_options.page_to" :disabled="itemPrintActive(line)"></label>
+<label>Alasan cetak pengganti<input maxlength="255" v-model.trim="line.print_options.replacement_note" :disabled="itemPrintActive(line)" placeholder="Salah cetak"></label>
+</div>
+<p class="personal-manual-note">Isi halaman 1–16 untuk mengganti 8 lembar pertama, lalu klik Cetak ulang. Halaman selalu dicetak berpasangan depan–belakang; rentang akan diperluas ke lembar utuh. Satu pak per penggantian, genap → balik kertas → ganjil.</p>
+</details>
 <details v-if="!line.print_options.manual_profile" class="advanced-print inline-advanced">
 <summary>Pengaturan cetak item</summary>
 <div class="print-options-grid">
@@ -1491,16 +1500,16 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
             </details>
             <div class="personal-manual-actions">
               <button v-if="s.status==='waiting_flip'&&['submitted','completed'].includes(s.even_status)" :disabled="!!queueActionKey" @click="manualSessionAction(s,'continue')">Sudah dibalik · lanjut</button>
+              <button v-if="s.status==='waiting_check'&&['submitted','completed'].includes(s.odd_status)" :disabled="!!queueActionKey" @click="manualSessionAction(s,'finish')">Hasil sesuai · selesai</button>
               <button v-if="s.status==='waiting_check'" class="ghost" :disabled="!!queueActionKey||s.even_status!=='completed'||s.odd_status!=='completed'" @click="openPersonalReplacement(s)">Cetak pengganti</button>
               <small v-if="s.status==='waiting_check'&&(s.even_status!=='completed'||s.odd_status!=='completed')">Cetak pengganti tersedia setelah kedua job selesai di antrean printer.</small>
-              <button v-if="s.status==='waiting_check'&&['submitted','completed'].includes(s.odd_status)" :disabled="!!queueActionKey" @click="manualSessionAction(s,'finish')">Hasil sesuai · selesai</button>
               <button class="ghost" :disabled="!!queueActionKey" @click="manualSessionAction(s,'cancel')">Batalkan</button>
             </div>
+          </article>
           <details v-if="queueData.personalReplacementHistory?.length" class="personal-manual-details">
             <summary>Riwayat penggantian Personal (20 terakhir)</summary>
             <p v-for="r in queueData.personalReplacementHistory" :key="r.id">{{timeText(r.created_at)}} · {{r.order_sn||'Mapping'}} · sesi #{{r.session_id}} · lembar {{r.sheet_from}}–{{r.sheet_to}} · {{r.damaged_sheets}} lembar rusak · {{r.note}} · {{r.created_by}} · {{manualStatus(r)}}</p>
           </details>
-          </article>
           <div v-if="queueData.printerUsage" class="usage-queue-summary" :class="{'usage-check':queueData.printerUsage.needs_check}">
             <div class="usage-queue-head"><b>WF-C5390</b><button type="button" class="link" @click="closeQueuePanel();go('printers')">Detail</button></div>
             <div v-if="queueData.printerUsage.point_limit>0" class="usage-progress"><progress :value="queueData.printerUsage.points" :max="queueData.printerUsage.point_limit" :aria-label="'Pemakaian WF-C5390 '+queueData.printerUsage.percent+' persen'"></progress><span><strong>{{queueData.printerUsage.percent.toLocaleString('id-ID')}}% terpakai</strong> &middot; {{queueData.printerUsage.points.toLocaleString('id-ID')}} / {{queueData.printerUsage.point_limit.toLocaleString('id-ID')}} poin</span></div>
@@ -1793,7 +1802,7 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
 <script src="assets/product-traffic.js?v=3"></script>
 <script src="assets/boost-history.js?v=1"></script>
 <script src="assets/instagram-reels.js?v=1"></script>
-<script src="assets/app.js?v=190">
+<script src="assets/app.js?v=191">
 </script>
 </body>
 </html>

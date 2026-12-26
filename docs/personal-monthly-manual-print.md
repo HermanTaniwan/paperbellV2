@@ -82,9 +82,15 @@ retained in `personal_manual_replacements`; Printer Job shows the latest 20
 records. Repeat requests for the same inspection reuse the recorded repair.
 Further damaged sheets can be replaced again at the next inspection.
 
-Already printed order items also have **Cetak pengganti** beside their Personal
-print instructions. This starts a separate two-phase replacement session linked
-to the order line, preserving the original printed flags and completion time.
+On **Sudah dicetak**, Personal items use the same **Pengaturan cetak item**
+section below the item as A5. Enter PDF page numbers under **Halaman dari** and
+**Sampai**, then press the main **Cetak ulang** button. Pages 1–16 replace eight
+sheets. Ranges are expanded to complete front/back pairs (pages 2–3 become
+pages 1–4); the confirmation shows the actual page range and sheet count.
+This starts a separate two-phase replacement session linked to the order line,
+preserving the original printed flags and completion time. There is no separate
+replacement form for this order flow; the inspection repair form remains in
+Printer Job for an active manual session.
 Partial replacements cannot start a previously unprinted order as a full pack.
 No inventory quantities are added for replacement sheets. Cancellation retains
 the damage record; the history describes the session status as well.
