@@ -1,10 +1,34 @@
 """Build verified Personal monthly/weekly masters into 30-sheet print packs."""
 import hashlib
+from io import BytesIO
 import sys
 from pathlib import Path
 
 from pypdf import PdfReader, PdfWriter, Transformation
 from pypdf.generic import RectangleObject
+from reportlab.pdfgen.canvas import Canvas
+
+
+ARTWORK = Path(__file__).parent / "artwork" / "personal-endpaper.png"
+
+
+def endpapers(width, height):
+    """Place the supplied front artwork unchanged; mirror the back's binding margin."""
+    if hashlib.md5(ARTWORK.read_bytes()).hexdigest() != "8df108268c0f12e070e1d64433ed5f73":
+        raise ValueError("Endpaper differs from the supplied Personal artwork")
+    stream = BytesIO()
+    canvas = Canvas(stream, pagesize=(width, height), invariant=1)
+    for back in (False, True):
+        canvas.saveState()
+        if back:
+            canvas.translate(width, 0)
+            canvas.scale(-1, 1)
+        canvas.drawImage(str(ARTWORK), 0, 0, width=width, height=height)
+        canvas.restoreState()
+        canvas.showPage()
+    canvas.save()
+    stream.seek(0)
+    return PdfReader(stream)
 
 
 def build(source, destination):
@@ -25,11 +49,12 @@ def build(source, destination):
         page.mediabox = RectangleObject([0, 0, width, height])
         page.cropbox = RectangleObject([0, 0, width, height])
     writer = PdfWriter()
-    writer.add_blank_page(width, height)
+    covers = endpapers(width, height)
+    writer.add_page(covers.pages[0])
     for _ in range(29):
         for page in reader.pages:
             writer.add_page(page)
-    writer.add_blank_page(width, height)
+    writer.add_page(covers.pages[1])
     if destination.exists():
         raise FileExistsError("Preserve the existing production PDF before replacing it")
     destination.parent.mkdir(parents=True, exist_ok=True)

@@ -9,8 +9,8 @@ $config=require $root.'/config.php';$db=Database::mysql($config['mysql']);
 $options=getopt('', ['ready:','master:','sku:','apply']);
 $sku=strtoupper(trim((string)($options['sku']??'LCALPSH6')));
 $profiles=[
-    'LCALPSH6'=>['ready'=>'14d148f9c08c226fd990aeea0a8d054a','master'=>'37cda96aff3a1db383edc68aa57f8bea','name'=>'Undated Monthly Planner'],
-    'LWEKA6PSH6'=>['ready'=>'e2fe60da6a5236dfb04725145f51761f','master'=>'935179c0c9aa766f4c0918aafe9c5595','name'=>'Undated Weekly Planner'],
+    'LCALPSH6'=>['ready'=>'c8325ed99af385ef0fb7b88b5a245e6a','master'=>'37cda96aff3a1db383edc68aa57f8bea','name'=>'Undated Monthly Planner'],
+    'LWEKA6PSH6'=>['ready'=>'71bbb84c95339b6c8a282de1d8d687d8','master'=>'935179c0c9aa766f4c0918aafe9c5595','name'=>'Undated Weekly Planner'],
 ];
 if(!isset($profiles[$sku]))throw new InvalidArgumentException('SKU Personal tidak didukung.');
 $profile=$profiles[$sku];
