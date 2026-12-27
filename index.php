@@ -32,7 +32,7 @@ header('Pragma: no-cache');
   <link rel="stylesheet" href="assets/nav-groups.css?v=6">
   <link rel="stylesheet" href="assets/loyalty-badges.css?v=3">
   <link rel="stylesheet" href="assets/analytics-comparison.css?v=2">
-  <link rel="stylesheet" href="assets/marketplace-promotions.css?v=4">
+  <link rel="stylesheet" href="assets/marketplace-promotions.css?v=5">
   <link rel="stylesheet" href="assets/stock-management.css?v=3">
   <link rel="stylesheet" href="assets/stock-management-fix.css?v=5">
   <link rel="stylesheet" href="assets/personal-manual.css?v=2">

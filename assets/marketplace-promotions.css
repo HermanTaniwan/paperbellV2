@@ -1,10 +1,5 @@
-.analytics-panel .analytics-bar.promo-special{min-height:5px;box-shadow:0 0 0 1px #edb94d,0 0 10px 3px #ffb52d66;animation:none}
-.analytics-panel .analytics-bar.tiktok.promo-special{box-shadow:inset 2px 0 #25f4ee,inset -2px 0 #fe2c55,0 0 0 1px #edb94d,0 0 10px 3px #ffb52d66}
-.analytics-panel .analytics-bar.promo-special:before{content:'';position:absolute;inset:0;border-radius:inherit;box-shadow:0 0 6px 2px #ffd569,0 0 16px 6px #ffb52d99,0 0 28px 9px #ffad284d;animation:promo-glow 3.2s ease-in-out infinite;pointer-events:none}
-.analytics-panel .analytics-bar.promo-special:after{content:'✦';position:absolute;top:-11px;right:-6px;font-size:14px;line-height:14px;color:#fff5be;text-shadow:0 0 2px #b56a00,0 0 5px #ffb000,0 0 10px #ffb000;pointer-events:none}
-@keyframes promo-glow{0%,100%{opacity:.15}50%{opacity:1}}
-@media(prefers-reduced-motion:reduce){.analytics-panel .analytics-bar.promo-special:before{animation:none;opacity:.6}}
-.promo-sparkle{position:absolute;top:209px;left:50%;transform:translateX(-50%);font-size:14px;line-height:14px;color:#c17a00;text-shadow:0 0 4px #ffcf53,0 0 9px #ffb52d99;font-style:normal;pointer-events:none}
+.analytics-panel .analytics-bar.promo-special{min-height:5px;background:#d4af37;box-shadow:none;animation:none}
+.promo-sparkle{position:absolute;top:209px;left:50%;transform:translateX(-50%);font-size:14px;line-height:14px;color:#a67c00;font-style:normal;pointer-events:none}
 .analytics-day:focus-visible{outline:2px solid #ba801e;outline-offset:1px}
 .order-promo-tooltip{position:fixed;z-index:1100;box-sizing:border-box;max-width:calc(100vw - 24px);max-height:min(60vh,420px);overflow:auto;overscroll-behavior:contain;touch-action:pan-y;padding:16px;border-radius:12px;background:#27312c;color:#fff;box-shadow:0 8px 24px #11191540;font-size:12px;line-height:1.5;overflow-wrap:anywhere;text-align:left}
 .order-promo-tooltip>strong{display:block;font-size:17px;margin-top:4px}
