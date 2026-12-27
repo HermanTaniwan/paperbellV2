@@ -1,0 +1,18 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+let app;
+vm.runInNewContext(fs.readFileSync('assets/app.js','utf8'),{Vue:{createApp(options){app=options;return{mount(){}}}},window:{innerWidth:360,innerHeight:740},document:{addEventListener(){}},clearTimeout,setTimeout});
+const ctx=Object.assign(app.data(),app.methods);
+const day={date:'2026-12-25',shopee:0,tiktok:0,total:0,promotions:{shopee:[{level:'special',title:'Gajian Sale',status:'observed'}]}};
+assert.equal(ctx.marketplaceHasSpecial(day,'shopee'),true);
+assert.equal(ctx.marketplaceHasSpecial(day,'tiktok'),false);
+assert.equal(ctx.marketplaceHasSpecial({promotions:{shopee:[{level:'normal'}]}},'shopee'),false);
+assert.equal(ctx.marketplaceHasSpecial({},'shopee'),false);
+assert.equal(ctx.orderPromoSections(day)[1].entries.length,0);
+ctx.isTouchChartInteraction=()=>true;
+ctx.analyticsTooltip={clientX:359,clientY:700};
+assert.equal(ctx.orderPromoTooltipStyle().left,'12px');
+assert.equal(ctx.orderPromoTooltipStyle().bottom,'12px');
+assert.equal(ctx.orderPromoTooltipStyle().width,'336px');
+ctx.isTouchChartInteraction=()=>false;
+assert(parseFloat(ctx.orderPromoTooltipStyle().top)>=12);
+console.log('MarketplacePromotionsTest.js passed');

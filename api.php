@@ -37,6 +37,7 @@ require __DIR__ . '/src/ScannerService.php';
 require __DIR__ . '/src/ServerHealthService.php';
 require __DIR__ . '/src/CustomerLoyaltyService.php';
 require __DIR__ . '/src/DashboardAnalyticsService.php';
+require __DIR__ . '/src/MarketplacePromotions.php';
 require __DIR__ . '/src/ProfitLossService.php';
 
 function respond(mixed $data, int $status = 200): never { http_response_code($status); echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES); exit; }
@@ -583,6 +584,9 @@ try {
         $current=DashboardAnalyticsService::summarize($from,$to,$counts,$escrowCounts,$holidayLookup);
         $previous=DashboardAnalyticsService::summarize($previousFrom,$previousTo,$counts,$escrowCounts,$holidayLookup,false);
         $comparison=DashboardAnalyticsService::comparison($current['summary'],$previous['summary'],$from,$to,$previousFrom,$previousTo,[],$comparisonMode);
+        $promotions=MarketplacePromotions::load(__DIR__.'/storage/shopee-daily-monitoring/publish.json');
+        foreach($current['items'] as &$day)$day['promotions']=$promotions[$day['date']]??new stdClass();
+        unset($day);
         respond(['from'=>$from->format('Y-m-d'),'to'=>$to->format('Y-m-d'),'holidays'=>$holidays,'items'=>$current['items'],'summary'=>$current['summary'],'comparison'=>$comparison]);
     }
 

@@ -1,0 +1,13 @@
+.analytics-panel .analytics-bar.promo-special{min-height:4px;box-shadow:0 0 0 1px #e8a832,0 0 9px 2px #f6ad3c66;animation:none}
+.analytics-panel .analytics-bar.tiktok.promo-special{box-shadow:inset 2px 0 #25f4ee,inset -2px 0 #fe2c55,0 0 0 1px #e8a832,0 0 9px 2px #f6ad3c66}
+.promo-sparkle{position:absolute;top:210px;left:50%;transform:translateX(-50%);font-size:11px;line-height:12px;color:#a96300;font-style:normal;pointer-events:none}
+.analytics-day:focus-visible{outline:2px solid #ba801e;outline-offset:1px}
+.order-promo-tooltip{position:fixed;z-index:1100;box-sizing:border-box;max-width:calc(100vw - 24px);max-height:min(60vh,420px);overflow:auto;overscroll-behavior:contain;touch-action:pan-y;padding:16px;border-radius:12px;background:#27312c;color:#fff;box-shadow:0 8px 24px #11191540;font-size:12px;line-height:1.5;overflow-wrap:anywhere;text-align:left}
+.order-promo-tooltip>strong{display:block;font-size:17px;margin-top:4px}
+.order-promo-tooltip>b{display:block;padding-right:28px;color:#dbe3de}
+.order-promo-tooltip p{margin:5px 0;color:#e1e8e3}
+.order-promo-tooltip section{border-top:1px solid #ffffff30;margin-top:10px;padding-top:10px}
+.order-promo-tooltip small{display:block;color:#f2cb80}
+.promo-entry+.promo-entry{margin-top:12px}
+.order-promo-tooltip .promo-tooltip-close{float:right;position:sticky;top:0;width:32px;min-width:32px;min-height:32px;padding:0;border:1px solid #ffffff60;border-radius:6px;background:#27312c;color:white;font-size:22px;cursor:pointer}
+@media(max-width:560px){.order-promo-tooltip{font-size:13px;max-height:55dvh}.promo-sparkle{font-size:10px}}

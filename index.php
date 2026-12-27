@@ -32,6 +32,7 @@ header('Pragma: no-cache');
   <link rel="stylesheet" href="assets/nav-groups.css?v=6">
   <link rel="stylesheet" href="assets/loyalty-badges.css?v=3">
   <link rel="stylesheet" href="assets/analytics-comparison.css?v=2">
+  <link rel="stylesheet" href="assets/marketplace-promotions.css?v=1">
   <link rel="stylesheet" href="assets/stock-management.css?v=3">
   <link rel="stylesheet" href="assets/stock-management-fix.css?v=5">
   <link rel="stylesheet" href="assets/personal-manual.css?v=2">
@@ -233,15 +234,26 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
           </details>
           <div v-if="analyticsLoading&&!analytics" class="analytics-empty">Memuat analitik order…</div>
           <div v-else-if="analytics&&!analytics.summary.total" class="analytics-empty">Belum ada order marketplace pada rentang tanggal ini.</div>
-          <div v-else-if="analytics" class="analytics-chart-scroll"><small class="chart-drag-hint">Geser jari di grafik untuk melihat data per tanggal</small><div class="analytics-chart" @pointerdown.prevent="dragOrderTooltip($event,true)" @pointermove.prevent="dragOrderTooltip" @pointerup="finishAnalyticsTooltipDrag" @pointercancel="finishAnalyticsTooltipDrag" @pointerleave="finishAnalyticsTooltipDrag">
+          <div v-if="analytics" class="analytics-chart-scroll"><small class="chart-drag-hint">Hover atau tap tanggal untuk order dan promo · ✦ Promo spesial (WIB)</small><div class="analytics-chart" @pointerdown.prevent="dragOrderTooltip($event,true)" @pointermove.prevent="dragOrderTooltip" @pointerup="finishAnalyticsTooltipDrag" @pointercancel="finishAnalyticsTooltipDrag" @pointerleave="finishAnalyticsTooltipDrag">
             <div class="analytics-grid-lines" aria-hidden="true"><div v-for="tick in analyticsBarTicks()" :key="tick" class="analytics-grid-line" :style="{bottom:analyticsBarTickPosition(tick)+'%'}"><span>{{number(tick)}}</span><i></i></div></div>
             <span class="analytics-y-title">Order</span>
-            <div v-for="day in analytics.items" :key="day.date" class="analytics-day" :class="{'is-holiday':day.isHoliday}" @mouseenter="showOrderBarTooltip($event,day)" @mousemove="showOrderBarTooltip($event,day)" @click.stop="showOrderBarTooltip($event,day,true)" @mouseleave="hideAnalyticsTooltip">
-              <div class="analytics-bars"><div class="analytics-bar shopee" :style="{height:analyticsBarHeight(day.shopee)+'%'}"><b v-if="day.shopee&&analytics.items.length<=31">{{day.shopee}}</b></div><div class="analytics-bar tiktok" :style="{height:analyticsBarHeight(day.tiktok)+'%'}"><b v-if="day.tiktok&&analytics.items.length<=31">{{day.tiktok}}</b></div></div>
-              <span v-if="showAnalyticsLabel(day,analytics.items)">{{day.label}}</span>
+            <div v-for="day in analytics.items" :key="day.date" class="analytics-day" :class="{'is-holiday':day.isHoliday}" tabindex="0" :aria-label="day.date" @focus="showOrderBarTooltip($event,day)" @keydown.enter.prevent="showOrderBarTooltip($event,day,true)" @keydown.esc="analyticsTooltip=null" @blur="hideAnalyticsTooltip" @mouseenter="showOrderBarTooltip($event,day)" @mousemove="showOrderBarTooltip($event,day)" @click.stop="showOrderBarTooltip($event,day,true)" @mouseleave="hideAnalyticsTooltip">
+              <div class="analytics-bars"><div class="analytics-bar shopee" :class="{'promo-special':marketplaceHasSpecial(day,'shopee')}" :style="{height:analyticsBarHeight(day.shopee)+'%'}"><b v-if="day.shopee&&analytics.items.length<=31">{{day.shopee}}</b></div><div class="analytics-bar tiktok" :class="{'promo-special':marketplaceHasSpecial(day,'tiktok')}" :style="{height:analyticsBarHeight(day.tiktok)+'%'}"><b v-if="day.tiktok&&analytics.items.length<=31">{{day.tiktok}}</b></div></div>
+              <i v-if="marketplaceHasSpecial(day,'shopee')||marketplaceHasSpecial(day,'tiktok')" class="promo-sparkle" aria-label="Promo spesial">✦</i><span v-if="showAnalyticsLabel(day,analytics.items)">{{day.label}}</span>
             </div>
             <i v-if="analyticsTooltip?.type==='orders'" class="chart-selection-guide" :style="{left:analyticsTooltip.guideLeft+'px',top:analyticsTooltip.guideTop+'px',height:analyticsTooltip.guideHeight+'px'}"></i>
-            <div v-if="analyticsTooltip?.type==='orders'" class="metric-tooltip google-chart-tooltip analytics-bar-tooltip" :class="{pinned:analyticsTooltip.pinned}" :style="{left:analyticsTooltip.left+'px',top:analyticsTooltip.top+'px'}"><div><b>{{analyticsTooltip.date}}</b><strong>{{analyticsTooltip.value}}</strong></div><span>{{analyticsTooltip.detail}}</span></div>
+            <Teleport to="body"><div role="region" v-if="analyticsTooltip?.type==='orders'" class="order-promo-tooltip" :style="orderPromoTooltipStyle()" aria-label="Order dan promo harian" @mouseenter="keepOrderTooltip" @mouseleave="hideAnalyticsTooltip" @keydown.esc="analyticsTooltip=null">
+              <button type="button" class="promo-tooltip-close" aria-label="Tutup detail promo" @click="analyticsTooltip=null">×</button>
+              <b>{{analyticsTooltip.key}} · WIB</b><strong>{{analyticsTooltip.value}}</strong><p>{{analyticsTooltip.detail}}</p>
+              <section v-for="section in analyticsTooltip.promos" :key="section.marketplace"><b>{{section.name}}</b>
+                <p v-if="!section.entries.length">Belum ada catatan promo</p>
+                <div v-for="(promo,index) in section.entries" :key="index" class="promo-entry">
+                  <strong>{{promo.level==='special'?'✦ ':''}}{{promo.title||'Belum ada catatan promo'}}</strong>
+                  <small>{{promo.status==='scheduled'?'Terjadwal':'Terobservasi'}} · {{promo.level==='special'?'Spesial':promo.level==='normal'?'Reguler':'Belum diketahui'}}</small>
+                  <p>{{promo.detail||'Jam berlaku dan syarat belum dicatat.'}}</p><p v-if="promo.eligibility">{{promo.eligibility}}</p>
+                </div>
+              </section>
+            </div></Teleport>
           </div></div>
           <section v-if="analytics?.summary?.total" class="metric-line-grid">
             <article class="metric-line-card revenue-card">
@@ -1802,7 +1814,7 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
 <script src="assets/product-traffic.js?v=3"></script>
 <script src="assets/boost-history.js?v=1"></script>
 <script src="assets/instagram-reels.js?v=1"></script>
-<script src="assets/app.js?v=191">
+<script src="assets/app.js?v=192">
 </script>
 </body>
 </html>
