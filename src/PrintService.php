@@ -5,6 +5,7 @@ require_once __DIR__.'/CourierPrintPolicy.php';
 require_once __DIR__.'/InventoryStock.php';
 require_once __DIR__.'/LooseleafMixService.php';
 require_once __DIR__.'/PersonalManualPrint.php';
+require_once __DIR__.'/PersonalSizePrint.php';
 
 final class PrintService
 {
@@ -406,16 +407,25 @@ final class PrintService
     private function normalizePrintOptions(array $mapping,array $input): array
     {
         if (PersonalManualPrint::matches($mapping)) return ['page_from'=>1,'page_to'=>60,'copies'=>(int)($input['copies']??$mapping['copies']??1),'parity'=>'even','duplex'=>'simplex','paper'=>'PERSONAL','manual_profile'=>true];
+        if (PersonalSizePrint::matches($mapping)) {
+            $mapping['paper']='PERSONAL';
+            $input=array_replace($input,['paper'=>'PERSONAL','duplex'=>'simplex','parity'=>'all']);
+        }
         $from=(int)($input['page_from']??$mapping['page_from']??1);$to=(int)($input['page_to']??$mapping['page_to']??0);$copies=(int)($input['copies']??$mapping['copies']??1);
         $parity=strtolower(trim((string)($input['parity']??'all')));$duplex=strtolower(trim((string)($input['duplex']??$this->mappingDuplex((string)($mapping['duplex']??'')))));$paper=strtoupper(trim((string)($input['paper']??$mapping['paper']??'DEFAULT')));if($paper===''||$paper==='AUTO')$paper='DEFAULT';
+        if ($paper==='PERSONAL') $duplex='simplex';
         if($from<1)throw new InvalidArgumentException('Halaman awal minimal 1.');if($to<0||($to>0&&$to<$from))throw new InvalidArgumentException('Halaman akhir harus kosong/0 atau tidak kurang dari halaman awal.');if($copies<1)throw new InvalidArgumentException('Copies minimal 1.');
-        if(!in_array($parity,['all','odd','even'],true))throw new InvalidArgumentException('Pilihan halaman tidak valid.');if(!in_array($duplex,['simplex','duplexlong','duplexshort'],true))throw new InvalidArgumentException('Mode duplex tidak valid.');if(!in_array($paper,['DEFAULT','A4','A5','A6','B5'],true))throw new InvalidArgumentException('Ukuran kertas tidak valid.');if($parity!=='all')$duplex='simplex';
+        if(!in_array($parity,['all','odd','even'],true))throw new InvalidArgumentException('Pilihan halaman tidak valid.');if(!in_array($duplex,['simplex','duplexlong','duplexshort'],true))throw new InvalidArgumentException('Mode duplex tidak valid.');if(!in_array($paper,['DEFAULT','A4','A5','A6','B5','PERSONAL'],true))throw new InvalidArgumentException('Ukuran kertas tidak valid.');if($parity!=='all')$duplex='simplex';
         return ['page_from'=>$from,'page_to'=>$to,'parity'=>$parity,'duplex'=>$duplex,'paper'=>$paper,'copies'=>$copies];
     }
 
     private function productSettings(array $mapping,int $copies,array $options=[]): string
     {
         $o=$this->normalizePrintOptions($mapping,$options);$from=$o['page_from'];$to=$o['page_to'];$range=$to<=0?"{$from}-":($to===$from?(string)$from:"{$from}-{$to}");$parts=[$range];if($o['parity']!=='all')$parts[]=$o['parity'];$parts[]=$o['duplex'];$printer=strtoupper((string)$mapping['printer']);
+        if ($o['paper']==='PERSONAL') {
+            if (!str_contains($printer,'5390')) throw new InvalidArgumentException('Personal 95 x 171 mm memakai printer WF-C5390 dan tray atas.');
+            return implode(',',[...$parts,'noscale','bin=261','paper=PERSONAL', $copies.'x']);
+        }
         // Sumatra 3.6 replaces the driver's preset with the PDF's standard paper
         // size unless an explicit paper name is supplied. The Brother cover
         // queue needs its borderless paper name and scaling to the expanded area.

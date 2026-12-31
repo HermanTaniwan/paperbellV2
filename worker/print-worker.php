@@ -10,6 +10,7 @@ require_once $root . '/src/CourierPrintPolicy.php';
 require $root . '/src/LabelPdfPreparer.php';
 require $root . '/src/HostPathResolver.php';
 require_once $root . '/src/PersonalManualPrint.php';
+require_once $root . '/src/PersonalSizePrint.php';
 $sumatra = $config['printing']['sumatra'];
 $labelPreparer = new LabelPdfPreparer($config['printing'],$root);
 $hostPathResolver = new HostPathResolver($config['paths']??[]);
@@ -232,6 +233,7 @@ function isEpson5790ProductJob(array $job): bool
 function epson5790PdfPrintSettings(array $job, string $settings): string
 {
     global $config, $root;
+    if (in_array('paper=PERSONAL',explode(',',$settings),true)) return $settings;
     if (!isWindowsPrintHost() || !isEpson5790ProductJob($job)) return $settings;
     $result = json_decode(runProcess([
         $config['printing']['python'], $root.'/tools/pdf_print_paper.py',
@@ -465,6 +467,14 @@ function cupsPrintCommand(string $printer,string $printSettings,int $copies,stri
 function submitPdfToHost(string $sumatra,string $printer,string $printSettings,int $copies,string $path):?int
 {
     if(isWindowsPrintHost()){
+        if (in_array('paper=PERSONAL',explode(',',$printSettings),true) && !in_array(PersonalManualPrint::MARKER,explode(',',$printSettings),true)) {
+            $command=personalSizePrintCommand($sumatra,$printer,$printSettings,$path);
+            $result=json_decode(runProcess($command,'Gagal mencetak Personal 95 x 171 mm.'),true,512,JSON_THROW_ON_ERROR);
+            if (($result['submitted']??false)!==true) throw new RuntimeException('Cetak Personal belum dikirim ke printer.');
+            logLine('Personal dikirim: '.$result['width_mm'].' x '.$result['height_mm'].' mm, tray '.$result['input_bin'].', simplex, noscale');
+            if (!empty($result['restore_error'])) logLine('Pengaturan Personal perlu dipulihkan: '.$result['restore_error']);
+            return null;
+        }
         if(in_array('quality=normal',explode(',',$printSettings),true)){
             global $root;
             $paper=paperSizeFromPrintSettings($printSettings);
@@ -493,6 +503,18 @@ function submitPdfToHost(string $sumatra,string $printer,string $printSettings,i
     $command=cupsPrintCommand($printer,$printSettings,$copies,$path);
     $output=runProcess($command,'Gagal mengirim dokumen ke CUPS.');
     return preg_match('/request id is\s+\S+-(\d+)/i',$output,$match)?(int)$match[1]:null;
+}
+
+function personalSizePrintCommand(string $sumatra,string $printer,string $settings,string $path):array
+{
+    global $root;
+    if (stripos($printer,'5390')===false) throw new RuntimeException('Personal 95 x 171 mm memakai printer WF-C5390 dan tray atas.');
+    // The custom DEVMODE carries the dimensions. Sumatra must not select ISO A6
+    // or replace those dimensions with an unrecognized paper name.
+    $settings=implode(',',array_filter(explode(',',$settings),static fn($token)=>!preg_match('/^(?:paper(?:kind)?=|bin=|(?:simplex|duplexlong|duplexshort|fit|shrink|noscale)$)/i',trim($token))));
+    return ['powershell.exe','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$root.'/tools/print-epson-pdf.ps1',
+        '-PrinterName',$printer,'-Paper','Personal','-BackupPath',$root.'/storage/print-labels/personal-size-'.bin2hex(random_bytes(8)).'.bin',
+        '-Settings',$settings.',simplex,noscale,bin=261','-PdfPath',$path,'-Sumatra',$sumatra,'-Duplex','simplex','-InputBin','261'];
 }
 
 function submitEpson5790Pdf(array $job,string $printer,string $settings,string $path):array
@@ -579,6 +601,7 @@ do {
         if (!is_file($job['file_path'])) throw new RuntimeException('File PDF tidak ditemukan: ' . $job['file_path']);
 
         $printPath = (string)$job['file_path'];
+        $job['print_settings']=PersonalSizePrint::jobSettings($job,(string)$job['print_settings']);
         $normalQuality=in_array('quality=normal',explode(',',(string)$job['print_settings']),true);
         $printSettings = $normalQuality ? (string)$job['print_settings'] : brotherProductPrintSettings($job, epson5790PdfPrintSettings($job, (string)$job['print_settings']));
         $printPrinter = (string)$job['printer'];
@@ -597,7 +620,7 @@ do {
         }
 
         $stageStartedAt = microtime(true);
-        $epsonSession=!$normalQuality&&isWindowsPrintHost()&&isEpson5790ProductJob(array_replace($job,['printer'=>$printPrinter]));
+        $epsonSession=!$normalQuality&&!in_array('paper=PERSONAL',explode(',',$printSettings),true)&&isWindowsPrintHost()&&isEpson5790ProductJob(array_replace($job,['printer'=>$printPrinter]));
         $timings['driver'] = (int)round((microtime(true) - $stageStartedAt) * 1000);
         $spoolerName=isWindowsPrintHost()?'Windows spooler':'CUPS';
         $submitting = $db->prepare("UPDATE print_jobs SET message=? WHERE id=? AND status='processing'");

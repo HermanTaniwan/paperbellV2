@@ -41,9 +41,9 @@ foreach ($designs as $code => [$design,$copies]) {
         $name = explode(',', $template['variation_name'])[0].',A6 (6 Lubang)';
         if ($code === 'CAT' && ($models['XX'.$type.'A6']['model_name'] ?? '') !== $name) throw new RuntimeException('Cat A6 name/SKU mismatch.');
         $row = $template; unset($row['id'],$row['imported_at']);
-        $row = array_replace($row,['sku_id'=>$sku,'variation_name'=>$name,'paper'=>'A6','file_path'=>$path,'page_from'=>$from,'page_to'=>$to,'copies'=>$type === 'BUN' ? 1 : $copies,'search_alias'=>str_replace('A5','A6',$template['search_alias'])]);
+        $row = array_replace($row,['sku_id'=>$sku,'variation_name'=>$name,'paper'=>'PERSONAL','printer'=>PersonalManualPrint::PRINTER,'file_path'=>$path,'page_from'=>$from,'page_to'=>$to,'copies'=>$type === 'BUN' ? 1 : $copies,'search_alias'=>str_replace('A5','A6 Personal 95x171',$template['search_alias'])]);
         $find->execute([$sku]); $existing = $find->fetch();
-        if ($existing && ($existing['product_code'] !== $code || $existing['paper'] !== 'A6')) throw new RuntimeException('SKU already used elsewhere: '.$sku);
+        if ($existing && ($existing['product_code'] !== $code || !in_array($existing['paper'],['A6','PERSONAL'],true))) throw new RuntimeException('SKU already used elsewhere: '.$sku);
         $keys = [strtolower($sku),strtolower('XX'.$type.'A6P'.$code)];
         if ($code === 'CAT') $keys[] = 'shopee:29128119463:'.$models['XX'.$type.'A6']['model_id'];
         $aliases = [];

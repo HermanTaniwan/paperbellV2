@@ -682,6 +682,7 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
 <option value="A4">A4</option>
 <option value="A5">A5</option>
 <option value="A6">A6</option>
+<option value="PERSONAL">Personal 95 × 171 mm</option>
 <option value="B5">B5 JIS</option>
 </select>
 </label>
@@ -1117,7 +1118,7 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
 <div><b>{{mappingPdfPicker.selected.file_name}}</b><small>{{mappingPdfPicker.selected.sku_id}} · {{mappingPdfPicker.selected.variation_name||mappingPdfPicker.selected.product_name}}</small></div>
 <div class="mapping-pdf-settings">
 <select v-model="mappingPdfPicker.printer" :disabled="mappingPdfPicker.settings.manual_profile"><option value="">Pilih printer…</option><option v-for="p in manualData.printers" :value="p">{{p}}</option></select>
-<select v-if="!mappingPdfPicker.settings.manual_profile" v-model="mappingPdfPicker.settings.paper"><option value="DEFAULT">Default</option><option>A4</option><option>A5</option><option value="B5">B5 JIS</option></select>
+<select v-if="!mappingPdfPicker.settings.manual_profile" v-model="mappingPdfPicker.settings.paper"><option value="DEFAULT">Default</option><option>A4</option><option>A5</option><option value="B5">B5 JIS</option><option value="PERSONAL">Personal 95 × 171 mm</option></select>
 <select v-if="!mappingPdfPicker.settings.manual_profile" v-model="mappingPdfPicker.settings.duplex"><option value="simplex">Simplex</option><option value="duplexlong">Duplex panjang</option><option value="duplexshort">Duplex pendek</option></select>
 <input title="Jumlah salinan" type="number" min="1" max="99" v-model.number="mappingPdfPicker.settings.copies">
 <button :disabled="mappingPdfPicker.printing" @click="printMappingPdf">{{mappingPdfPicker.printing?'Mengantre…':'Cetak mapping'}}</button>
