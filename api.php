@@ -106,8 +106,8 @@ function orderCourierFromRawJson(string $rawJson): string {
     return mb_substr(CourierPrintPolicy::names($rawJson)[0]??'',0,100);
 }
 function orderCourierData(PDO $db): array {
-    $byOrder=[];$names=[];$warnings=[];$stmt=$db->query("SELECT order_sn,raw_json FROM orders WHERE order_sn NOT LIKE 'MANUAL-%' AND order_sn NOT LIKE 'RANDOM-%'");
-    foreach($stmt->fetchAll() as $row){$warnings[(string)$row['order_sn']]=CourierPrintPolicy::warning((string)$row['raw_json']);$courier=orderCourierFromRawJson((string)$row['raw_json']);if($courier==='')continue;$byOrder[(string)$row['order_sn']]=$courier;$names[mb_strtolower($courier)]=$courier;}
+    $byOrder=[];$names=[];$warnings=[];$unblocked=CourierPrintPolicy::unblockedOrders($db);$stmt=$db->query("SELECT order_sn,raw_json FROM orders WHERE order_sn NOT LIKE 'MANUAL-%' AND order_sn NOT LIKE 'RANDOM-%'");
+    foreach($stmt->fetchAll() as $row){$sn=(string)$row['order_sn'];$warnings[$sn]=isset($unblocked[$sn])?'':CourierPrintPolicy::warning((string)$row['raw_json']);$courier=orderCourierFromRawJson((string)$row['raw_json']);if($courier==='')continue;$byOrder[$sn]=$courier;$names[mb_strtolower($courier)]=$courier;}
     natcasesort($names);return ['byOrder'=>$byOrder,'names'=>array_values($names),'warnings'=>$warnings];
 }
 function streamPdf(string $path, string $downloadName): never {
@@ -299,6 +299,13 @@ try {
         $stmt=$mysql->prepare('SELECT status FROM label_fetch_jobs WHERE order_sn=?');$stmt->execute([$orderSn]);$status=$stmt->fetchColumn();
         if($status===false)respond(['error'=>'Antrean pengambilan resi tidak ditemukan.'],404);
         respond(['ok'=>true,'status'=>$status,'message'=>$status==='queued'?'Jeda retry dilewati; resi akan diambil saat worker tersedia.':($status==='processing'?'Resi sedang diambil oleh worker.':'Status pengambilan resi sudah berubah. Muat ulang untuk melihat hasilnya.')]);
+    }
+    if ($action === 'unblock_order') {
+        if(($_SERVER['REQUEST_METHOD']??'')!=='POST'||stripos((string)($_SERVER['CONTENT_TYPE']??''),'application/json')!==0)respond(['error'=>'Gunakan POST JSON dari Paperbell.'],405);
+        $input=body();$sn=trim((string)($input['order_sn']??''));
+        try{CourierPrintPolicy::unblock($mysql,$sn,(string)$_SESSION['paperbell_user']);}
+        catch(InvalidArgumentException $e){respond(['error'=>$e->getMessage()],422);}
+        respond(['ok'=>true,'order_sn'=>$sn,'courier_print_warning'=>'']);
     }
     if ($action === 'fetch_label') { $input=body();respond($labelService()->fetch(trim((string)($input['order_sn']??'')))); }
     if ($action === 'set_label_printed') { $input=body();$sn=trim((string)($input['order_sn']??''));$printed=(bool)($input['printed']??false);if($sn==='')respond(['error'=>'Order SN wajib diisi.'],422);$stmt=$mysql->prepare('INSERT INTO order_resi(order_sn,pdf_path,resi_printed,resi_printed_at) VALUES(?,\'\',?,?) ON DUPLICATE KEY UPDATE resi_printed=VALUES(resi_printed),resi_printed_at=VALUES(resi_printed_at)');$stmt->execute([$sn,$printed?1:0,$printed?time():null]);respond(['ok'=>true,'printed'=>$printed]); }

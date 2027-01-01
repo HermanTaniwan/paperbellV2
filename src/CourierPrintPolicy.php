@@ -33,7 +33,41 @@ final class CourierPrintPolicy
         $stmt=$db->prepare('SELECT raw_json FROM orders WHERE order_sn=?');
         $stmt->execute([$orderSn]);
         $warning=self::warning((string)($stmt->fetchColumn()?:''));
-        if($warning!=='')throw new RuntimeException($warning);
+        if($warning!==''&&!self::isUnblocked($db,$orderSn))throw new RuntimeException($warning);
+    }
+
+    private static function overrideKey(string $orderSn): string
+    {
+        return 'courier_unblock:'.hash('sha256',$orderSn);
+    }
+
+    public static function isUnblocked(PDO $db,string $orderSn): bool
+    {
+        $stmt=$db->prepare('SELECT meta_value FROM app_meta WHERE meta_key=?');
+        $stmt->execute([self::overrideKey($orderSn)]);
+        return $stmt->fetchColumn()!==false;
+    }
+
+    public static function unblockedOrders(PDO $db): array
+    {
+        $orders=[];
+        $stmt=$db->query("SELECT meta_value FROM app_meta WHERE meta_key LIKE 'courier_unblock:%'");
+        foreach($stmt->fetchAll(PDO::FETCH_COLUMN) as $value){
+            $entry=json_decode((string)$value,true);
+            if(is_array($entry)&&isset($entry['order_sn']))$orders[(string)$entry['order_sn']]=true;
+        }
+        return $orders;
+    }
+
+    public static function unblock(PDO $db,string $orderSn,string $user): void
+    {
+        if(trim($orderSn)==='')throw new InvalidArgumentException('Order SN wajib diisi.');
+        $stmt=$db->prepare('SELECT raw_json FROM orders WHERE order_sn=?');
+        $stmt->execute([$orderSn]);$raw=$stmt->fetchColumn();
+        if($raw===false)throw new InvalidArgumentException('Order tidak ditemukan.');
+        if(self::warning((string)$raw)==='')throw new InvalidArgumentException('Order ini tidak diblokir karena kurir.');
+        $stmt=$db->prepare('REPLACE INTO app_meta(meta_key,meta_value) VALUES(?,?)');
+        $stmt->execute([self::overrideKey($orderSn),json_encode(['order_sn'=>$orderSn,'unblocked_by'=>$user,'unblocked_at'=>time()],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR)]);
     }
 
     public static function assertJobAllowed(PDO $db,array $job): void

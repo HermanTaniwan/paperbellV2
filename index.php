@@ -574,6 +574,7 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
 <span class="customer-order-date">· {{row.createdText}}</span></p>
 <p v-if="row.unprinted_lines==0&&row.printed_at" class="printed-update-time">Dipindahkan ke Sudah Dicetak: {{timeText(row.printed_at)}}</p>
 <p v-if="isCourierPrintBlocked(row)" class="courier-print-warning" role="alert">{{row.courier_print_warning}}</p>
+<button v-if="isCourierPrintBlocked(row)" class="ghost" :disabled="row.unblocking" @click="unblockOrder(row)">{{row.unblocking?'Membuka blokir…':'Unblock'}}</button>
 </div>
 <div class="order-group-overview-actions">
 <div class="order-group-status">
@@ -992,6 +993,7 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
 <b>{{row.order_sn}}</b>
 <small>{{row.status}}</small>
 <small v-if="isCourierPrintBlocked(row)" class="courier-print-warning" role="alert">{{row.courier_print_warning}}</small>
+<button v-if="isCourierPrintBlocked(row)" class="ghost" :disabled="row.unblocking" @click="unblockOrder(row)">{{row.unblocking?'Membuka blokir…':'Unblock'}}</button>
 <small v-if="row.shipping_due_today" class="shipping-due-label">{{shippingDueBadgeText()}}</small>
 </td>
 <td class="label-item-qty"><b>{{number(row.item_qty)}}</b><small>pcs</small></td>
@@ -1811,7 +1813,7 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
 <script src="assets/product-traffic.js?v=3"></script>
 <script src="assets/boost-history.js?v=1"></script>
 <script src="assets/instagram-reels.js?v=1"></script>
-<script src="assets/app.js?v=193">
+<script src="assets/app.js?v=194">
 </script>
 </body>
 </html>
