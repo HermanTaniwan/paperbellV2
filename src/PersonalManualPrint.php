@@ -129,6 +129,7 @@ final class PersonalManualPrint
         }
         if ($job['printer'] !== self::PRINTER) throw new InvalidArgumentException('Personal 30 lembar memakai '.self::PRINTER.'.');
         self::settings('even', (int)$job['copies']);
+        $this->active();
         $lock = $this->db->prepare('SELECT GET_LOCK(?,5)');
         $lock->execute([self::lockName()]);
         if ((int)$lock->fetchColumn() !== 1) throw new RuntimeException('Printer sedang menyiapkan job. Coba lagi sebentar.');
@@ -162,11 +163,21 @@ final class PersonalManualPrint
             FROM personal_manual_sessions s LEFT JOIN print_jobs e ON e.id=s.even_job_id
             LEFT JOIN print_jobs o ON o.id=s.odd_job_id
             WHERE s.status NOT IN ('completed','cancelled') ORDER BY s.id")->fetchAll();
-        foreach ($sessions as &$s) {
+        $active=[];
+        foreach ($sessions as $s) {
+            // Reconcile here so already-running workers and older sessions also finish automatically.
+            if (in_array($s['status'], ['odd_queued','waiting_check'], true)
+                && in_array($s['odd_status'], ['submitted','completed'], true)) {
+                $this->action((int)$s['id'], 'finish', static function (): int {
+                    throw new LogicException('Finishing a session must not enqueue a job.');
+                });
+                continue;
+            }
             $s['replacement']=$this->replacement((int)$s['id']);
             $s['sheet_count']=$s['replacement'] ? (int)$s['replacement']['sheet_to']-(int)$s['replacement']['sheet_from']+1 : 30*(int)$s['copies'];
+            $active[]=$s;
         }
-        return $sessions;
+        return $active;
     }
 
     public function replacementHistory(): array
@@ -184,6 +195,9 @@ final class PersonalManualPrint
             $stmt=$this->db->prepare('SELECT * FROM personal_manual_sessions WHERE id=? FOR UPDATE');
             $stmt->execute([$id]);$s=$stmt->fetch();
             if (!$s) throw new RuntimeException('Sesi cetak manual tidak ditemukan.');
+            if ($action==='finish' && in_array($s['status'],['completed','cancelled'],true)) {
+                $this->db->commit();return ['ok'=>true];
+            }
             if (in_array($s['status'],['completed','cancelled'],true)) throw new RuntimeException('Sesi ini sudah ditutup.');
             $replacement=$this->replacement($id);
             if ($action === 'replace') {

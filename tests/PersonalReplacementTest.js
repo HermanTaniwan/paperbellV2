@@ -23,8 +23,6 @@ async function main() {
   assert.equal(calls[0].body.previous_odd_job_id, 102);
   assert.equal(calls[0].body.sheet_from, 1);
   assert.equal(calls[0].body.sheet_to, 8);
-  assert.match(confirmations[0], /8 lembar BARU/);
-  assert.match(confirmations[0], /halaman 1-16/);
   assert.equal(context.personalReplacement.open, false);
   context.openPersonalReplacement(null, { id: 3, order_sn: 'TEST', selected_printer: 'Personal' });
   await context.submitPersonalReplacement();
@@ -57,12 +55,24 @@ async function main() {
   await context.printItem(line);
   assert.equal(calls[3].body.settings.replacement.sheet_from, 1);
   assert.equal(calls[3].body.settings.replacement.sheet_to, 2);
-  assert.match(confirmations.at(-1), /halaman 1-4/);
+  assert.equal(confirmations.length, 0, 'Manual printing opened a confirmation prompt');
   for (const [from, to] of [[0, 16], [1, 61], [17, 16], [1.5, 16]]) {
     Object.assign(line.print_options, { page_from: from, page_to: to });
     await context.printItem(line);
   }
   assert.equal(calls.length, 4, 'Invalid inline pages reached the API');
+  context.loadOrders = async () => {};
+  await context.manualSessionAction({ id: 20, sheet_count: 30 }, 'continue');
+  assert.equal(calls.at(-1).body.operation, 'continue');
+  assert.equal(confirmations.length, 0, 'Continuing opened another confirmation');
+  line.printed = false;
+  Object.assign(line.print_options, { page_from: 1, page_to: 60 });
+  await context.printItem(line);
+  assert.equal(calls.at(-1).action, 'print_order_item');
+  context.mappingPdfPicker = { selected: { id: 7 }, printer: 'Personal', settings: { manual_profile: true, copies: 1 } };
+  await context.printMappingPdf();
+  assert.equal(calls.at(-1).action, 'print_mapping_pdf');
+  assert.equal(confirmations.length, 0, 'Starting a manual print opened a confirmation');
   console.log('Personal replacement: repair request, standalone request, page preview, range validation and submission guard passed.');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

@@ -103,13 +103,16 @@ try {
     $odd=$service->action($sid,'continue',$enqueue);$oddId=$odd['id']??(int)$db->query('SELECT MAX(id) FROM print_jobs')->fetchColumn();
     $repeat=$service->action($sid,'continue',$enqueue);
     checkManual((int)$repeat['id']===$oddId&&(int)$db->query('SELECT COUNT(*) FROM print_jobs')->fetchColumn()===2,'Double click duplicated back phase.');
-    checkManual((int)$db->query('SELECT printed FROM order_process')->fetchColumn()===0,'Item completed before inspection.');
+    checkManual((int)$db->query('SELECT printed FROM order_process')->fetchColumn()===0,'Item completed before phase 2 submission.');
     rejectManual(fn()=>$service->action($sid,'finish',$enqueue));
+    $db->prepare("UPDATE print_jobs SET status='failed' WHERE id=?")->execute([$oddId]);
+    checkManual(count($service->active())===1,'Failed phase 2 released the session.');
+    checkManual((int)$db->query('SELECT printed FROM order_process')->fetchColumn()===0,'Failed phase 2 marked the item printed.');
     $db->prepare("UPDATE print_jobs SET status='submitted' WHERE id=?")->execute([$oddId]);$service->submitted($oddId);
-    checkManual($service->active()[0]['status']==='waiting_check','Missing final inspection.');
+    checkManual(!$service->active(),'Phase 2 did not finish automatically.');
     $service->action($sid,'finish',$enqueue);
     checkManual(!$service->active(),'Reservation not released.');
-    checkManual((int)$db->query('SELECT printed FROM order_process')->fetchColumn()===1,'Final confirmation did not complete item.');
+    checkManual((int)$db->query('SELECT printed FROM order_process')->fetchColumn()===1,'Automatic finish did not complete item.');
     rejectManual(fn()=>$service->action($sid,'continue',$enqueue));
     $db->exec("UPDATE print_jobs SET status='completed' WHERE status='submitted'");
     $next=$service->start($job,$enqueue);$service->action($next['session_id'],'cancel',$enqueue);
@@ -144,7 +147,7 @@ try {
     $db->prepare("UPDATE print_jobs SET status='completed' WHERE id=?")->execute([$standalone['id']]);$service->submitted($standalone['id']);
     $service->action($standalone['session_id'],'continue',$enqueue);$current=$service->active()[0];
     $db->prepare("UPDATE print_jobs SET status='completed' WHERE id=?")->execute([$current['odd_job_id']]);$service->submitted((int)$current['odd_job_id']);
-    $service->action($standalone['session_id'],'finish',$enqueue);
+    checkManual(!$service->active(),'Standalone replacement did not finish automatically.');
     checkManual((int)$db->query('SELECT printed_at FROM order_process')->fetchColumn()===123,'Standalone repair altered original completion.');
     checkManual((int)$db->query('SELECT COUNT(*) FROM personal_manual_replacements')->fetchColumn()===2,'Waste history not retained.');
     $history=$service->replacementHistory();
@@ -177,7 +180,7 @@ try {
     checkManual($legacySettings===PersonalManualPrint::settings('even',1,1,8),'Real legacy order request ignored pages 1-16.');
     checkManual((int)$service->active()[0]['sheet_count']===8,'Legacy request did not persist eight replacement sheets.');
     $service->action($legacyJob['session_id'],'cancel',$realEnqueue);
-    echo "Personal manual: lock release, worker isolation, phase ordering, replacement ranges, duplicate requests, damage history, final QC and preserved completion passed.\n";
+    echo "Personal manual: lock release, worker isolation, phase ordering, replacement ranges, duplicate requests, damage history, automatic finish and preserved completion passed.\n";
 } finally {
     foreach(['data_mappings','orders','order_process','print_jobs','personal_manual_replacements','personal_manual_sessions'] as $table)$db->exec('DROP TEMPORARY TABLE IF EXISTS '.$table);
 }

@@ -1503,7 +1503,6 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
             <p v-if="s.replacement" class="personal-manual-prompt">Pengganti lembar {{s.replacement.sheet_from}}–{{s.replacement.sheet_to}} (halaman {{2*Number(s.replacement.sheet_from)-1}}–{{2*Number(s.replacement.sheet_to)}}). {{s.sheet_count}} lembar rusak dicatat: {{s.replacement.note}}. Gunakan kertas baru, pisahkan hasil yang masih bagus.</p>
             <p class="personal-manual-status">{{manualStatus(s)}}</p>
             <p v-if="s.status==='waiting_flip'" class="personal-manual-prompt">Setelah semua kertas keluar, balik seluruh tumpukan kiri–kanan, lalu masukkan kembali.</p>
-            <p v-if="s.status==='waiting_check'" class="personal-manual-prompt">{{s.replacement?'Periksa hasil pengganti, lalu gabungkan dengan lembar yang masih bagus. Periksa seluruh pak sebelum selesai.':'Periksa urutan 1–60 per pak; halaman awal dan akhir kosong.'}}</p>
             <p v-if="['failed','cancelled'].includes(s.odd_job_id?s.odd_status:s.even_status)" class="personal-manual-prompt">Periksa printer. Coba ulang lewat job terkait.</p>
             <details class="personal-manual-details">
               <summary>Detail &amp; panduan</summary>
@@ -1513,9 +1512,6 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
             </details>
             <div class="personal-manual-actions">
               <button v-if="s.status==='waiting_flip'&&['submitted','completed'].includes(s.even_status)" :disabled="!!queueActionKey" @click="manualSessionAction(s,'continue')">Sudah dibalik · lanjut</button>
-              <button v-if="s.status==='waiting_check'&&['submitted','completed'].includes(s.odd_status)" :disabled="!!queueActionKey" @click="manualSessionAction(s,'finish')">Hasil sesuai · selesai</button>
-              <button v-if="s.status==='waiting_check'" class="ghost" :disabled="!!queueActionKey||s.even_status!=='completed'||s.odd_status!=='completed'" @click="openPersonalReplacement(s)">Cetak pengganti</button>
-              <small v-if="s.status==='waiting_check'&&(s.even_status!=='completed'||s.odd_status!=='completed')">Cetak pengganti tersedia setelah kedua job selesai di antrean printer.</small>
               <button class="ghost" :disabled="!!queueActionKey" @click="manualSessionAction(s,'cancel')">Batalkan</button>
             </div>
           </article>
@@ -1815,7 +1811,7 @@ window.PAPERBELL_CONFIG = <?= json_encode(['authEnabled' => (bool)($config['auth
 <script src="assets/product-traffic.js?v=3"></script>
 <script src="assets/boost-history.js?v=1"></script>
 <script src="assets/instagram-reels.js?v=1"></script>
-<script src="assets/app.js?v=192">
+<script src="assets/app.js?v=193">
 </script>
 </body>
 </html>
